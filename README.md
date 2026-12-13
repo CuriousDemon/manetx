@@ -28,13 +28,39 @@ python -m streamlit run app.py
 Replace m1 with your member number. M3 reference tests run immediately; other functional tests fail
 until the assigned functions are implemented. The starter app only displays a status message.
 
-## Ownership
-M1: simulation/, routing/; M2: security/, data/; M3: ml/; M4: dashboard/,
-evaluation/, app.py, cli.py. Shared: common/, config.py, requirements/, CI.
-Use feature/m1-network, feature/m2-security, feature/m3-ml, feature/m4-dashboard.
-Open PRs into develop; main is stable. Never change shared names without team approval.
+## Team Members and Responsibilities
 
-## Adaptive model contract (v4)
+| Member | Name | Role | Responsibilities | Assigned branch |
+| --- | --- | --- | --- | --- |
+| M1 | **Himangshu** | Project Manager & Network Simulation Developer | Team coordination, GitHub management, node creation, mobility, dynamic topology, packet transmission, simulation engine and risk-aware routing | `feature/m1-network` |
+| M2 | **Kanchan** | Security & Dataset Developer | Malicious node behavior, attack simulation, behavior monitoring, feature extraction and dataset generation | `feature/m2-security` |
+| M3 | **Debanjali** | Machine Learning Developer | Static Decision Tree, adaptive Decision Tree with periodic retraining, delayed feedback, risk scoring and ML evaluation | `feature/m3-ml` |
+| M4 | **Onkita** | Dashboard & Integration Developer | Streamlit dashboard, network visualization, simulation orchestration, performance metrics, experiments and module integration | `feature/m4-dashboard` |
+
+## Folder Ownership
+
+| Member | Owned implementation files and folders |
+| --- | --- |
+| M1 — Himangshu | `simulation/`, `routing/` |
+| M2 — Kanchan | `security/`, `data/` |
+| M3 — Debanjali | `ml/` |
+| M4 — Onkita | `dashboard/`, `evaluation/`, `app.py`, `cli.py` |
+
+Each member owns their corresponding acceptance tests and test log. Shared files include
+`common/`, `config.py`, `requirements/`, root dependency files and CI configuration.
+Changes to shared contracts or fixtures require agreement with affected members and the project manager.
+
+## Collaboration Rules
+
+- Work on the assigned feature branch and submit pull requests into `develop`.
+- `main` is the stable release branch. Do not push development work directly into `main` or `develop`.
+- Preserve the mandatory function signatures in `common/api_registry.json`.
+- Run the relevant tests and API checker before opening a pull request.
+- At least one teammate must review each pull request, including Himangshu's own changes.
+- Use meaningful commits, e.g. `feat(network): implement node mobility`.
+- All members support integration testing, documentation and the final demonstration.
+
+## Adaptive model contract 
 Both modes start from the same calibration data and a depth-5 DecisionTreeClassifier.
 `static` never refits; `adaptive` buffers delayed verified feedback through `learn`.
 At every tick, the runner delivers all due feedback before calling
