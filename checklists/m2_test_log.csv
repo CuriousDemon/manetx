@@ -1,0 +1,9 @@
+test_id,target,expected,actual,status,evidence,commit_sha,reviewer
+M2-01,Benign and blackhole,Benign/none forward; active blackhole rejects,,NOT RUN,,,
+M2-02,Grayhole 0/1,"p=0 forwards, p=1 rejects; reproducible",,NOT RUN,,,
+M2-03,On/off boundaries,"19 active, 20 inactive, 40 active",,NOT RUN,,,
+M2-04,Exact feature values,"4, .5, .5, 2.4, .75, .25, 5, 6",,NOT RUN,,,
+M2-05,Skip insufficient exposure,2 attempts < 3: skip,,NOT RUN,,,
+M2-06,Feedback delay,"Feedback(1,5,15,1); benign label 0",,NOT RUN,,,
+M2-07,CSV keys and round trip,"Exact columns, one joined row, reject missing keys",,NOT RUN,,,
+M2-08,No leakage,Exactly 8 finite features; no labels/IDs,,NOT RUN,,,

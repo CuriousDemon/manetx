@@ -1,0 +1,2 @@
+node_id,window_end_s,relay_attempts,forwarding_ratio,drop_ratio,neighbor_count,neighbor_churn,link_failure_rate,average_delay_ms,node_speed_mps,available_s,label
+1,5,4,0.5,0.5,2.4,0.75,0.25,5,6,15,1

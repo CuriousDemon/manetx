@@ -1,0 +1,9 @@
+test_id,target,expected,actual,status,evidence,commit_sha,reviewer
+M4-01,Network metrics,"4 generated, 2 delivered; PDR 50%; goodput 1638.4; delay 15",,NOT RUN,,,
+M4-02,Detection metrics,TP2 FP1 TN1 FN1; F1 2/3; FPR .5; coverage 5/6,,NOT RUN,,,
+M4-03,Zero denominators,Undefined ratio or delay = None; display N/A,,NOT RUN,,,
+M4-04,Dashboard snapshot,"3 nodes, 2 edges; no mutation",,NOT RUN,,,
+M4-05,Replay no rerun,Run once; no future risks,,NOT RUN,,,
+M4-06,Export uniqueness,Unique dirs and valid CSV/JSON,,NOT RUN,,,
+M4-07,Four modes,All modes; one outcome per packet,,NOT RUN,,,
+M4-08,Delayed integration spy,No buffering before 15; once at 15; refit clock each tick,,NOT RUN,,,

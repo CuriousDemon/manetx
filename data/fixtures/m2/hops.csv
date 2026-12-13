@@ -1,0 +1,6 @@
+time_s,packet_id,from_node,to_node,is_relay,forwarded,link_available,delay_ms
+0,100,1,2,1,1,1,5
+1,101,1,2,1,0,1,5
+2,102,1,2,1,0,0,5
+3,103,1,2,1,1,1,5
+4,104,1,2,0,1,1,5

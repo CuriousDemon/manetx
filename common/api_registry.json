@@ -1,0 +1,338 @@
+[
+  {
+    "owner": 1,
+    "path": "simulation/network.py",
+    "name": "create_nodes",
+    "args": "cfg, rng",
+    "returns": "list[NodeState]",
+    "rule": "Unique IDs 0..N-1; seeded coordinates and speeds."
+  },
+  {
+    "owner": 1,
+    "path": "simulation/network.py",
+    "name": "build_graph",
+    "args": "nodes, range_m",
+    "returns": "nx.Graph",
+    "rule": "All IDs, including isolated nodes; Euclidean distance <= range."
+  },
+  {
+    "owner": 1,
+    "path": "simulation/network.py",
+    "name": "attach_neighbors",
+    "args": "nodes, graph",
+    "returns": "list[NodeState]",
+    "rule": "Return new node records; sorted neighbors from graph."
+  },
+  {
+    "owner": 1,
+    "path": "simulation/mobility.py",
+    "name": "update_positions",
+    "args": "nodes, waypoints, cfg, rng",
+    "returns": "list[NodeState]",
+    "rule": "Move toward targets by speed*tick; mutate only owned waypoint map."
+  },
+  {
+    "owner": 1,
+    "path": "routing/secure_routing.py",
+    "name": "find_route",
+    "args": "graph, source, destination, risks, penalty",
+    "returns": "tuple[int, ...]",
+    "rule": "Shortest risk-weighted path; empty tuple when disconnected."
+  },
+  {
+    "owner": 1,
+    "path": "simulation/packet.py",
+    "name": "generate_packets",
+    "args": "cfg, tick_start, rng",
+    "returns": "list[Packet]",
+    "rule": "Distinct endpoints; deterministic unique packet IDs."
+  },
+  {
+    "owner": 1,
+    "path": "simulation/packet.py",
+    "name": "transmit_packet",
+    "args": "packet, route, graph, attack_policy, loss_draw, cfg",
+    "returns": "tuple[list[HopEvent], PacketOutcome]",
+    "rule": "One event per attempted hop; stop on failure; one outcome."
+  },
+  {
+    "owner": 1,
+    "path": "simulation/simulator.py",
+    "name": "Simulator.__init__",
+    "args": "self, cfg",
+    "returns": "None",
+    "rule": "Create engine state and independent RNG streams."
+  },
+  {
+    "owner": 1,
+    "path": "simulation/simulator.py",
+    "name": "Simulator.step",
+    "args": "self, attack_policy, risks",
+    "returns": "StepResult",
+    "rule": "Advance one tick; raise StopIteration when finished."
+  },
+  {
+    "owner": 2,
+    "path": "security/attacks.py",
+    "name": "assign_malicious_nodes",
+    "args": "node_ids, fraction, rng",
+    "returns": "set[int]",
+    "rule": "Seeded sampling without replacement."
+  },
+  {
+    "owner": 2,
+    "path": "security/attacks.py",
+    "name": "AttackController.__init__",
+    "args": "self, cfg",
+    "returns": "None",
+    "rule": "Own private attacker IDs; none mode selects zero."
+  },
+  {
+    "owner": 2,
+    "path": "security/attacks.py",
+    "name": "AttackController.is_active",
+    "args": "self, node_id, time_s",
+    "returns": "bool",
+    "rule": "True only for active malicious state."
+  },
+  {
+    "owner": 2,
+    "path": "security/attacks.py",
+    "name": "AttackController.should_forward",
+    "args": "self, node_id, packet, time_s",
+    "returns": "bool",
+    "rule": "True permits hop attempt; not final delivery result."
+  },
+  {
+    "owner": 2,
+    "path": "security/feature_extraction.py",
+    "name": "extract_features",
+    "args": "attempts, node_samples",
+    "returns": "dict[str, float]",
+    "rule": "Exactly FEATURE_KEYS; no hidden attack data."
+  },
+  {
+    "owner": 2,
+    "path": "security/behavior_monitor.py",
+    "name": "BehaviorMonitor.__init__",
+    "args": "self, cfg",
+    "returns": "None",
+    "rule": "Create empty window buffers."
+  },
+  {
+    "owner": 2,
+    "path": "security/behavior_monitor.py",
+    "name": "BehaviorMonitor.ingest",
+    "args": "self, step",
+    "returns": "None",
+    "rule": "Accumulate tick events and node samples."
+  },
+  {
+    "owner": 2,
+    "path": "security/behavior_monitor.py",
+    "name": "BehaviorMonitor.close_window",
+    "args": "self, end_s",
+    "returns": "list[Observation]",
+    "rule": "Sort by node ID; skip insufficient relay attempts."
+  },
+  {
+    "owner": 2,
+    "path": "security/behavior_monitor.py",
+    "name": "BehaviorMonitor.relay_attempts",
+    "args": "self, node_id, end_s",
+    "returns": "tuple[HopEvent, ...]",
+    "rule": "Read just-closed window for label creation."
+  },
+  {
+    "owner": 2,
+    "path": "security/dataset_generator.py",
+    "name": "make_feedback",
+    "args": "obs, attempts, controller, cfg",
+    "returns": "Feedback",
+    "rule": "Active at any eligible attempt; available at end+delay."
+  },
+  {
+    "owner": 2,
+    "path": "security/dataset_generator.py",
+    "name": "export_dataset",
+    "args": "observations, feedback, path, run_id",
+    "returns": "None",
+    "rule": "Write exact CSV header; reject duplicate or missing keys."
+  },
+  {
+    "owner": 3,
+    "path": "ml/preprocessing.py",
+    "name": "feature_vector",
+    "args": "obs",
+    "returns": "list[float]",
+    "rule": "Validate exact finite feature keys; stable feature order."
+  },
+  {
+    "owner": 3,
+    "path": "ml/trust_manager.py",
+    "name": "to_detection",
+    "args": "obs, risk, cfg",
+    "returns": "Detection",
+    "rule": "Unknown or threshold-based detection; risk bounded."
+  },
+  {
+    "owner": 3,
+    "path": "ml/static_model.py",
+    "name": "StaticDetector.__init__",
+    "args": "self, trained_model, cfg",
+    "returns": "None",
+    "rule": "Store calibrated sklearn model and config."
+  },
+  {
+    "owner": 3,
+    "path": "ml/static_model.py",
+    "name": "StaticDetector.predict",
+    "args": "self, obs",
+    "returns": "Detection",
+    "rule": "Class-1 score; no feedback input."
+  },
+  {
+    "owner": 3,
+    "path": "ml/static_model.py",
+    "name": "StaticDetector.learn",
+    "args": "self, obs, feedback",
+    "returns": "None",
+    "rule": "No-op during evaluation."
+  },
+  {
+    "owner": 3,
+    "path": "ml/static_model.py",
+    "name": "StaticDetector.retrain_if_due",
+    "args": "self, time_s",
+    "returns": "bool",
+    "rule": "Always False; model stays fixed."
+  },
+  {
+    "owner": 3,
+    "path": "ml/adaptive_model.py",
+    "name": "AdaptiveDetector.__init__",
+    "args": "self, cfg",
+    "returns": "None",
+    "rule": "Initialize empty tree, feedback buffer and clock."
+  },
+  {
+    "owner": 3,
+    "path": "ml/adaptive_model.py",
+    "name": "AdaptiveDetector.predict",
+    "args": "self, obs",
+    "returns": "Detection",
+    "rule": "Predict before learning; no label input."
+  },
+  {
+    "owner": 3,
+    "path": "ml/adaptive_model.py",
+    "name": "AdaptiveDetector.learn",
+    "args": "self, obs, feedback",
+    "returns": "None",
+    "rule": "Validate key; reject duplicates; buffer verified row."
+  },
+  {
+    "owner": 3,
+    "path": "ml/adaptive_model.py",
+    "name": "AdaptiveDetector.retrain_if_due",
+    "args": "self, time_s",
+    "returns": "bool",
+    "rule": "Fit once per boundary if recent rows and both classes suffice."
+  },
+  {
+    "owner": 3,
+    "path": "ml/train.py",
+    "name": "train_static",
+    "args": "observations, feedback, seed",
+    "returns": "fitted DecisionTreeClassifier",
+    "rule": "Fit only calibration records; both classes required."
+  },
+  {
+    "owner": 3,
+    "path": "ml/train.py",
+    "name": "warm_start_adaptive",
+    "args": "detector, observations, feedback",
+    "returns": "Detector",
+    "rule": "Fit initial tree on calibration only; reset stream state."
+  },
+  {
+    "owner": 3,
+    "path": "ml/detector.py",
+    "name": "create_detector",
+    "args": "mode, cfg, calibration_path",
+    "returns": "Detector | None",
+    "rule": "Fresh calibrated model per run; None for no detection."
+  },
+  {
+    "owner": 4,
+    "path": "evaluation/runner.py",
+    "name": "run_simulation",
+    "args": "cfg, mode, detector",
+    "returns": "RunResult",
+    "rule": "Orchestrate events, feedback, retraining and routing."
+  },
+  {
+    "owner": 4,
+    "path": "evaluation/metrics.py",
+    "name": "network_metrics",
+    "args": "outcomes, duration_s",
+    "returns": "dict",
+    "rule": "Counts, PDR, loss, goodput and mean delay."
+  },
+  {
+    "owner": 4,
+    "path": "evaluation/metrics.py",
+    "name": "detection_metrics",
+    "args": "detections, feedback",
+    "returns": "dict",
+    "rule": "Aligned binary scores and prediction coverage."
+  },
+  {
+    "owner": 4,
+    "path": "evaluation/experiments.py",
+    "name": "run_experiments",
+    "args": "configs, modes, calibration_path, seeds",
+    "returns": "pandas.DataFrame",
+    "rule": "Fresh detector and repeatable runs."
+  },
+  {
+    "owner": 4,
+    "path": "evaluation/exports.py",
+    "name": "export_run",
+    "args": "result, cfg, mode, output_dir",
+    "returns": "Path",
+    "rule": "Unique result directory; exports config and CSV."
+  },
+  {
+    "owner": 4,
+    "path": "dashboard/controls.py",
+    "name": "read_config",
+    "args": "",
+    "returns": "tuple[SimConfig, str]",
+    "rule": "Read widgets; validate mode and config."
+  },
+  {
+    "owner": 4,
+    "path": "dashboard/network_view.py",
+    "name": "draw_network",
+    "args": "snapshot, latest_predictions",
+    "returns": "plotly Figure",
+    "rule": "Plot nodes/edges and predicted status; no mutation."
+  },
+  {
+    "owner": 4,
+    "path": "dashboard/charts.py",
+    "name": "plot_comparison",
+    "args": "metrics_df",
+    "returns": "plotly Figure",
+    "rule": "Plot measured metrics with units."
+  },
+  {
+    "owner": 4,
+    "path": "cli.py",
+    "name": "main",
+    "args": "",
+    "returns": "int",
+    "rule": "Read CLI arguments; return exit code."
+  }
+]

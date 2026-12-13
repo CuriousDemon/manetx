@@ -1,0 +1,7 @@
+node_id,window_end_s,prediction,risk,status
+0,5,1,0.9,high_risk
+1,5,1,0.9,high_risk
+2,5,1,0.8,high_risk
+3,5,0,0.1,normal
+4,5,0,0.3,suspicious
+5,5,,,unknown

@@ -1,0 +1,17 @@
+{
+  "generated": 4,
+  "delivered": 2,
+  "pdr_pct": 50,
+  "loss_pct": 50,
+  "goodput_bps": 1638.4,
+  "mean_delay_ms": 15,
+  "tp": 2,
+  "fp": 1,
+  "tn": 1,
+  "fn": 1,
+  "precision": 0.6666666666666666,
+  "recall": 0.6666666666666666,
+  "f1": 0.6666666666666666,
+  "fpr": 0.5,
+  "prediction_coverage": 0.8333333333333334
+}

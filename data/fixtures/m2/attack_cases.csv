@@ -1,0 +1,8 @@
+attack,attacker,time_s,grayhole_loss,expected_active,expected_forward
+none,0,0,0.5,0,1
+blackhole,1,0,0.5,1,0
+grayhole,1,0,0,1,1
+grayhole,1,0,1,1,0
+on_off,1,19,1,1,0
+on_off,1,20,1,0,1
+on_off,1,40,1,1,0

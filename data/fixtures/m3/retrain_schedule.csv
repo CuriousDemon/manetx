@@ -1,0 +1,5 @@
+time_s,eligible_rows,refit_expected
+30,16,1
+60,40,1
+90,16,1
+120,0,0

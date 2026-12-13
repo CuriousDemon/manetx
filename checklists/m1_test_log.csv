@@ -1,0 +1,9 @@
+test_id,target,expected,actual,status,evidence,commit_sha,reviewer
+M1-01,Graph range,"5 nodes, 5 exact edges",,NOT RUN,,,
+M1-02,Boundary and isolated nodes,Distance=60 connects; >60 not connected; no self-loop,,NOT RUN,,,
+M1-03,Risk-aware route,Route 0;2;3,,NOT RUN,,,
+M1-04,No route,Empty route; no_route outcome,,NOT RUN,,,
+M1-05,Benign chain,"2 hop events, delivered, 10 ms",,NOT RUN,,,
+M1-06,Rejected relay,"2 attempted hops, second fails, hop_failed",,NOT RUN,,,
+M1-07,Mobility seed/bounds,Same seed gives identical positions within area,,NOT RUN,,,
+M1-08,Tick accounting,"300 ticks, 6000 unique outcomes",,NOT RUN,,,

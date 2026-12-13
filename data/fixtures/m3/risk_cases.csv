@@ -1,0 +1,8 @@
+risk,prediction,status
+,,unknown
+0,0,normal
+0.29,0,normal
+0.3,0,suspicious
+0.79,0,suspicious
+0.8,1,high_risk
+1,1,high_risk

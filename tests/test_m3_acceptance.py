@@ -1,0 +1,133 @@
+from pathlib import Path
+import csv
+from config import SimConfig
+from common.schemas import Observation, FEATURE_KEYS
+from ml.preprocessing import feature_vector
+from ml.trust_manager import to_detection
+ROOT = Path(__file__).resolve().parents[1] / 'data/fixtures/m3'
+
+def read(name):
+    with (ROOT / name).open(newline='', encoding='utf-8') as f:
+        return list(csv.DictReader(f))
+
+def obs():
+    r = read('calibration.csv')[0]
+    return Observation(int(r['node_id']), int(r['window_end_s']), {k: float(r[k]) for k in FEATURE_KEYS})
+
+def test_feature_order():
+    x = obs()
+    assert list(feature_vector(x)) == [x.features[k] for k in FEATURE_KEYS]
+
+def test_risk_boundaries():
+    for r in read('risk_cases.csv'):
+        result = to_detection(obs(), float(r['risk']) if r['risk'] else None, SimConfig())
+        assert result.status == r['status']
+        assert result.prediction == (int(r['prediction']) if r['prediction'] else None)
+
+import pytest
+from dataclasses import replace
+from common.schemas import Feedback
+from ml.detector import create_detector
+from ml.adaptive_model import AdaptiveDetector
+from ml.train import train_static
+
+
+def pairs(name):
+    return [(Observation(int(r['node_id']), int(r['window_end_s']),
+                         {k: float(r[k]) for k in FEATURE_KEYS}),
+             Feedback(int(r['node_id']), int(r['window_end_s']),
+                      int(r['available_s']), int(r['label']))) for r in read(name)]
+
+
+def test_invalid_features():
+    o = obs()
+    for bad in ({}, dict(o.features, label=1), dict(o.features, drop_ratio=float('nan'))):
+        with pytest.raises(ValueError):
+            feature_vector(replace(o, features=bad))
+
+
+def test_untrained_unknown():
+    d = AdaptiveDetector(SimConfig()).predict(obs())
+    assert d.status == 'unknown' and d.prediction is None and d.risk is None
+
+
+def test_calibration_requires_both_classes():
+    rows = pairs('calibration.csv')
+    model = train_static([o for o, f in rows], [f for o, f in rows], 42)
+    assert list(model.classes_) == [0, 1] and model.max_depth == 5
+    one_class = [(o, f) for o, f in rows if f.label == 0]
+    with pytest.raises(ValueError):
+        train_static([o for o, f in one_class], [f for o, f in one_class], 42)
+
+
+def test_static_stays_fixed_and_fresh_models_match():
+    cfg = SimConfig()
+    static = create_detector('static', cfg, ROOT/'calibration.csv')
+    adaptive = create_detector('adaptive', cfg, ROOT/'calibration.csv')
+    assert adaptive.rows == [] and adaptive.seen == set()
+    assert static.model is not adaptive.model
+    original = static.model
+    for o, f in pairs('stream.csv'):
+        assert static.predict(o) == adaptive.predict(o)
+        static.learn(o, f)
+        assert static.retrain_if_due(f.available_s) is False
+        assert static.model is original
+
+
+def test_periodic_retraining_stream():
+    cfg = SimConfig()
+    d = create_detector('adaptive', cfg, ROOT/'calibration.csv')
+    rows = pairs('stream.csv')
+    schedule = {int(r['time_s']): (int(r['eligible_rows']), bool(int(r['refit_expected'])))
+                for r in read('retrain_schedule.csv')}
+    seen_predictions = set()
+    model = d.model
+    for t in range(1, 121):
+        for o, f in rows:
+            if f.available_s == t:
+                assert (o.node_id, o.window_end_s) in seen_predictions
+                d.learn(o, f)
+        changed = d.retrain_if_due(t)
+        assert changed == schedule.get(t, (0, False))[1]
+        if changed:
+            assert d.model is not model
+            model = d.model
+        assert d.retrain_if_due(t) is False
+        for o, f in rows:
+            if o.window_end_s == t:
+                assert d.predict(o).risk is not None
+                seen_predictions.add((o.node_id, o.window_end_s))
+    assert d.retrain_times == [t for t, (_, refit) in schedule.items() if refit]
+    assert d.retrain_rows == [n for n, refit in schedule.values() if refit]
+
+
+def test_feedback_duplicate_mismatch_and_future_guard():
+    d = create_detector('adaptive', SimConfig(), ROOT/'calibration.csv')
+    o, f = pairs('stream.csv')[0]
+    with pytest.raises(ValueError):
+        d.learn(o, replace(f, node_id=1000))
+    d.learn(o, f)
+    with pytest.raises(ValueError):
+        d.learn(o, f)
+    # Even if a caller incorrectly delivers labels early, future rows are not fitted.
+    for i, (o, f) in enumerate(pairs('stream.csv')[1:20]):
+        d.learn(o, replace(f, available_s=100))
+    original = d.model
+    assert d.retrain_if_due(30) is False and d.model is original
+
+
+def test_one_class_and_expired_rows_skip():
+    d = create_detector('adaptive', SimConfig(), ROOT/'calibration.csv')
+    for o, f in pairs('stream.csv'):
+        if f.label == 0:
+            d.learn(o, f)
+    assert len(d.rows) >= 10
+    original = d.model
+    assert d.retrain_if_due(60) is False and d.model is original
+    # All observations have expired by 120 seconds.
+    assert d.retrain_if_due(120) is False and d.rows == []
+
+
+def test_factory_no_detection_modes():
+    for mode in ('clean', 'attack_only'):
+        assert create_detector(mode, SimConfig(), None) is None

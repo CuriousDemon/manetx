@@ -1,0 +1,2 @@
+# ManetX v4 starter kit
+Use this kit with the v4 handbook. This supersedes the v2 test pack. Extract into a NEW empty repo or carefully compare with existing files; never overwrite finished implementations. It contains shared config, schemas, interfaces, 42 API signatures, M1/M2/M4 implementation stubs, an M3 reference, synthetic fixtures, acceptance tests, a contract check and test logs. The app remains a placeholder. Other members must implement their own modules. See README.md for setup.

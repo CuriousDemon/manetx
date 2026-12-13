@@ -1,0 +1,45 @@
+{
+  "time_s": 1,
+  "nodes": [
+    {
+      "node_id": 0,
+      "x_m": 0,
+      "y_m": 50,
+      "speed_mps": 0,
+      "neighbors": [
+        1
+      ]
+    },
+    {
+      "node_id": 1,
+      "x_m": 50,
+      "y_m": 50,
+      "speed_mps": 0,
+      "neighbors": [
+        0,
+        2
+      ]
+    },
+    {
+      "node_id": 2,
+      "x_m": 100,
+      "y_m": 50,
+      "speed_mps": 0,
+      "neighbors": [
+        1
+      ]
+    }
+  ],
+  "edges": [
+    [
+      0,
+      1
+    ],
+    [
+      1,
+      2
+    ]
+  ],
+  "events": [],
+  "outcomes": []
+}

@@ -1,0 +1,9 @@
+test_id,target,expected,actual,status,evidence,commit_sha,reviewer
+M3-01,Feature schema,Exact FEATURE_KEYS order; reject invalid maps,,NOT RUN,,,
+M3-02,Risk boundaries,All risk_cases.csv rows match,,NOT RUN,,,
+M3-03,Untrained unknown,Unknown prediction and risk,,NOT RUN,,,
+M3-04,Calibration both classes,Fit two classes; reject one-class data,,NOT RUN,,,
+M3-05,Static learn no-op,Risk and prediction unchanged,,NOT RUN,,,
+M3-06,Periodic refit,Fixture: fit at 30/60/90 s; skip 120 s; no duplicates,,NOT RUN,,,
+M3-07,Delayed feedback / sparse data,No future labels; skip if <10 rows or one class,,NOT RUN,,,
+M3-08,Calibration/test separation,Fresh models; independent calibration; live buffer empty,,NOT RUN,,,
