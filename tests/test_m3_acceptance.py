@@ -62,16 +62,35 @@ def test_calibration_requires_both_classes():
 
 def test_static_stays_fixed_and_fresh_models_match():
     cfg = SimConfig()
+
     static = create_detector('static', cfg, ROOT/'calibration.csv')
     adaptive = create_detector('adaptive', cfg, ROOT/'calibration.csv')
-    assert adaptive.rows == [] and adaptive.seen == set()
+
+    assert adaptive.rows == []
+    assert adaptive.seen == set()
     assert static.model is not adaptive.model
-    original = static.model
+
+    original_model = static.model
+
     for o, f in pairs('stream.csv'):
-        assert static.predict(o) == adaptive.predict(o)
+        # Get prediction before learning.
+        prediction_before = static.predict(o)
+
+        # Static learning must not change anything.
         static.learn(o, f)
+
+        # Get prediction again.
+        prediction_after = static.predict(o)
+
+        assert prediction_before == prediction_after
+        assert static.model is original_model
+
+        # Static model must never retrain.
         assert static.retrain_if_due(f.available_s) is False
-        assert static.model is original
+        assert static.model is original_model
+
+        # Both models begin with the same calibration behaviour.
+        assert prediction_before == adaptive.predict(o)
 
 
 def test_periodic_retraining_stream():
@@ -131,3 +150,27 @@ def test_one_class_and_expired_rows_skip():
 def test_factory_no_detection_modes():
     for mode in ('clean', 'attack_only'):
         assert create_detector(mode, SimConfig(), None) is None
+
+
+def test_calibration_test_separation_and_fresh_instances():
+    cfg = SimConfig()
+
+    static_a = create_detector('static', cfg, ROOT/'calibration.csv')
+    static_b = create_detector('static', cfg, ROOT/'calibration.csv')
+
+    adaptive_a = create_detector('adaptive', cfg, ROOT/'calibration.csv')
+    adaptive_b = create_detector('adaptive', cfg, ROOT/'calibration.csv')
+
+    # Each run must have a fresh model.
+    assert static_a.model is not static_b.model
+    assert adaptive_a.model is not adaptive_b.model
+
+    # Static and adaptive models must also be separate.
+    assert static_a.model is not adaptive_a.model
+
+    # Calibration data must not remain in the live buffer.
+    for detector in (adaptive_a, adaptive_b):
+        assert detector.rows == []
+        assert detector.seen == set()
+        assert detector.retrain_times == []
+        assert detector.retrain_rows == [] 
