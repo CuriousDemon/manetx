@@ -174,3 +174,60 @@ def test_calibration_test_separation_and_fresh_instances():
         assert detector.seen == set()
         assert detector.retrain_times == []
         assert detector.retrain_rows == [] 
+
+def test_periodic_window_edges_and_model_preservation():
+    cfg = SimConfig()
+    d = create_detector(
+        'adaptive', cfg, ROOT / 'calibration.csv'
+    )
+    rows = pairs('stream.csv')
+
+    for t in range(1, 91):
+        for o, f in rows:
+            if f.available_s == t:
+                d.learn(o, f)
+
+        d.retrain_if_due(t)
+
+    assert d.retrain_times == [30, 60, 90]
+    assert d.retrain_rows == [16, 40, 16]
+
+    assert len(d.rows) == 16
+
+    for o, f in d.rows:
+        assert 30 < o.window_end_s <= 90
+        assert f.available_s <= 90
+
+    model = d.model
+
+    assert d.retrain_if_due(90) is False
+    assert d.model is model
+
+    for t in range(91, 121):
+        assert d.retrain_if_due(t) is False
+
+    assert len(d.rows) == 0
+    assert d.model is model
+    assert d.predict(rows[0][0]).risk is not None
+
+def test_sparse_window_does_not_replace_model():
+    cfg = SimConfig()
+    d = create_detector(
+        'adaptive', cfg, ROOT / 'calibration.csv'
+    )
+
+    model = d.model
+    rows = pairs('stream.csv')[:9]
+
+    for t in range(1, 31):
+        for o, f in rows:
+            if f.available_s == t:
+                d.learn(o, f)
+
+        assert d.retrain_if_due(t) is False
+
+    assert len(d.rows) == 9
+    assert {f.label for o, f in d.rows} == {0, 1}
+    assert d.model is model
+    assert d.retrain_times == []
+    assert d.retrain_rows == []
