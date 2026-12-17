@@ -1,6 +1,69 @@
 """Canonical public API. Implement bodies; do not rename signatures."""
 
+import math
+from dataclasses import replace
+
+
 def update_positions(nodes, waypoints, cfg, rng):
-    """Return list[NodeState]. Move toward targets by speed*tick; mutate only owned waypoint map."""
-    raise NotImplementedError("M1: update_positions")
+    """Return new node records after one tick of waypoint movement."""
+
+    updated_nodes = []
+
+    for node in nodes:
+
+        # Step 1: Handle stationary nodes
+        if node.speed_mps == 0:
+            updated_nodes.append(replace(node))
+            continue
+
+        # Step 2: Retrieve the current waypoint
+        target = waypoints.get(node.node_id)
+
+        # Step 3: Generate a waypoint if missing or reached
+        if target is None or target == (node.x_m, node.y_m):
+
+            target = (
+                rng.uniform(0, cfg.area_m),
+                rng.uniform(0, cfg.area_m)
+            )
+
+            waypoints[node.node_id] = target
+
+        # Step 4: Extract waypoint coordinates
+        target_x, target_y = target
+
+        # Step 5: Calculate direction and distance
+        dx = target_x - node.x_m
+        dy = target_y - node.y_m
+
+        distance = math.hypot(dx, dy)
+
+        # Step 6: Calculate maximum movement for one tick
+        max_move = node.speed_mps * cfg.tick_s
+
+        # Step 7: Prevent overshooting the destination
+        if distance <= max_move:
+
+            new_x = target_x
+            new_y = target_y
+
+        else:
+
+            fraction = max_move / distance
+
+            new_x = node.x_m + dx * fraction
+            new_y = node.y_m + dy * fraction
+
+        # Step 8: Create a new immutable node record
+        updated_node = replace(
+            node,
+            x_m=new_x,
+            y_m=new_y
+        )
+
+        updated_nodes.append(updated_node)
+
+    # Step 9: Return all updated nodes
+    return updated_nodes
+
 
