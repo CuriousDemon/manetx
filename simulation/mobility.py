@@ -19,8 +19,19 @@ def update_positions(nodes, waypoints, cfg, rng):
         # Step 2: Retrieve the current waypoint
         target = waypoints.get(node.node_id)
 
-        # Step 3: Generate a waypoint if missing or reached
-        if target is None or target == (node.x_m, node.y_m):
+        # Step 3: Validate the existing waypoint
+        invalid_target = (
+            not isinstance(target, (tuple, list))
+            or len(target) != 2
+            or not all(
+                isinstance(coord, (int, float))
+                and 0 <= coord <= cfg.area_m
+                for coord in target
+            )
+        )
+
+        # Step 4: Generate a valid waypoint if needed
+        if invalid_target or tuple(target) == (node.x_m, node.y_m):
 
             target = (
                 rng.uniform(0, cfg.area_m),
@@ -29,19 +40,19 @@ def update_positions(nodes, waypoints, cfg, rng):
 
             waypoints[node.node_id] = target
 
-        # Step 4: Extract waypoint coordinates
+        # Step 5: Extract waypoint coordinates
         target_x, target_y = target
 
-        # Step 5: Calculate direction and distance
+        # Step 6: Calculate direction and distance
         dx = target_x - node.x_m
         dy = target_y - node.y_m
 
         distance = math.hypot(dx, dy)
 
-        # Step 6: Calculate maximum movement for one tick
+        # Step 7: Calculate movement limit
         max_move = node.speed_mps * cfg.tick_s
 
-        # Step 7: Prevent overshooting the destination
+        # Step 8: Prevent overshooting
         if distance <= max_move:
 
             new_x = target_x
@@ -54,7 +65,7 @@ def update_positions(nodes, waypoints, cfg, rng):
             new_x = node.x_m + dx * fraction
             new_y = node.y_m + dy * fraction
 
-        # Step 8: Create a new immutable node record
+        # Step 9: Create a new immutable node record
         updated_node = replace(
             node,
             x_m=new_x,
@@ -63,7 +74,5 @@ def update_positions(nodes, waypoints, cfg, rng):
 
         updated_nodes.append(updated_node)
 
-    # Step 9: Return all updated nodes
+    # Step 10: Return all updated nodes
     return updated_nodes
-
-

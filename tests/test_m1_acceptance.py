@@ -1,18 +1,21 @@
-#from simulation.network import attach_neighbors
-from pathlib import Path
 import csv
-from common.schemas import NodeState
-from simulation.network import build_graph, create_nodes, attach_neighbors
-from routing.secure_routing import find_route
-ROOT = Path(__file__).resolve().parents[1] / 'data/fixtures/m1'
-
-import random
 import math
+import random
+from pathlib import Path
+
 import pytest
 
+from common.schemas import NodeState
 from config import SimConfig
-#from simulation.network import create_nodes
+from routing.secure_routing import find_route
 from simulation.mobility import update_positions
+from simulation.network import attach_neighbors, build_graph, create_nodes
+
+ROOT = Path(__file__).resolve().parents[1] / 'data/fixtures/m1'
+
+
+
+
 
 
 
@@ -322,3 +325,114 @@ def test_mobility_seed_bounds():
 
     # Different seeds should produce different results
     assert run(42) != run(43)
+
+
+
+@pytest.mark.parametrize(
+    "invalid_waypoint",
+    [
+        None,
+        (600, 250),
+        (-10, 200),
+        (200, 600),
+        (200, -10),
+        (100,),
+        (100, 200, 300),
+        ("abc", 200),
+        100,
+        (float("nan"), 200),
+        (float("inf"), 200)
+    ]
+)
+def test_mobility_invalid_waypoint(invalid_waypoint):
+
+    cfg = SimConfig()
+
+    nodes = [
+        NodeState(0, 499, 250, 20, ())
+    ]
+
+    waypoints = {
+        0: invalid_waypoint
+    }
+
+    rng = random.Random(42)
+
+    # Expected replacement waypoint using the same seed
+    expected_rng = random.Random(42)
+
+    expected_waypoint = (
+        expected_rng.uniform(0, cfg.area_m),
+        expected_rng.uniform(0, cfg.area_m)
+    )
+
+    result = update_positions(
+        nodes,
+        waypoints,
+        cfg,
+        rng
+    )
+
+    # Invalid waypoint must be replaced
+    assert waypoints[0] == expected_waypoint
+
+    # New waypoint must be within simulation bounds
+    target_x, target_y = waypoints[0]
+
+    assert 0 <= target_x <= cfg.area_m
+    assert 0 <= target_y <= cfg.area_m
+
+    # Node position must remain valid
+    assert 0 <= result[0].x_m <= cfg.area_m
+    assert 0 <= result[0].y_m <= cfg.area_m
+
+    # Node must respect its movement limit
+    moved = math.hypot(
+        result[0].x_m - nodes[0].x_m,
+        result[0].y_m - nodes[0].y_m
+    )
+
+    assert moved <= (
+        nodes[0].speed_mps * cfg.tick_s
+    ) + 1e-9
+
+    # Original node must remain unchanged
+    assert nodes[0].x_m == 499
+    assert nodes[0].y_m == 250
+
+
+
+@pytest.mark.parametrize(
+    "waypoint",
+    [
+        (0, 0),
+        (0, 500),
+        (500, 0),
+        (500, 500)
+    ]
+)
+def test_mobility_valid_boundary_waypoint(waypoint):
+
+    cfg = SimConfig()
+
+    nodes = [
+        NodeState(0, 250, 250, 10, ())
+    ]
+
+    waypoints = {
+        0: waypoint
+    }
+
+    result = update_positions(
+        nodes,
+        waypoints,
+        cfg,
+        random.Random(42)
+    )
+
+    # Valid waypoint must not be replaced
+    assert waypoints[0] == waypoint
+
+    # Updated node must remain within bounds
+    assert 0 <= result[0].x_m <= cfg.area_m
+    assert 0 <= result[0].y_m <= cfg.area_m
