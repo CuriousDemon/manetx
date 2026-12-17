@@ -1,4 +1,5 @@
 
+
 """Dashboard controls for simulation configuration."""
 
 from dataclasses import replace
@@ -55,8 +56,22 @@ def read_config() -> tuple[SimConfig, str]:
         step=1,
     )
 
+    # Validate simulation duration against tick interval.
     if tick_s > duration_s:
         st.sidebar.error("Tick interval cannot exceed simulation duration.")
+        st.stop()
+
+    if duration_s % tick_s != 0:
+        st.sidebar.error(
+            "Simulation duration must be divisible by the tick interval."
+        )
+        st.stop()
+
+    # Validate feature window against tick interval.
+    if defaults.feature_window_s % tick_s != 0:
+        st.sidebar.error(
+            "Feature window must be divisible by the tick interval."
+        )
         st.stop()
 
     cfg = replace(
@@ -71,5 +86,3 @@ def read_config() -> tuple[SimConfig, str]:
         cfg = replace(cfg, attack="none")
 
     return cfg, mode
-
-
