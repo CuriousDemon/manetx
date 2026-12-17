@@ -62,16 +62,35 @@ def test_calibration_requires_both_classes():
 
 def test_static_stays_fixed_and_fresh_models_match():
     cfg = SimConfig()
+
     static = create_detector('static', cfg, ROOT/'calibration.csv')
     adaptive = create_detector('adaptive', cfg, ROOT/'calibration.csv')
-    assert adaptive.rows == [] and adaptive.seen == set()
+
+    assert adaptive.rows == []
+    assert adaptive.seen == set()
     assert static.model is not adaptive.model
-    original = static.model
+
+    original_model = static.model
+
     for o, f in pairs('stream.csv'):
-        assert static.predict(o) == adaptive.predict(o)
+        # Get prediction before learning.
+        prediction_before = static.predict(o)
+
+        # Static learning must not change anything.
         static.learn(o, f)
+
+        # Get prediction again.
+        prediction_after = static.predict(o)
+
+        assert prediction_before == prediction_after
+        assert static.model is original_model
+
+        # Static model must never retrain.
         assert static.retrain_if_due(f.available_s) is False
-        assert static.model is original
+        assert static.model is original_model
+
+        # Both models begin with the same calibration behaviour.
+        assert prediction_before == adaptive.predict(o)
 
 
 def test_periodic_retraining_stream():
@@ -131,3 +150,84 @@ def test_one_class_and_expired_rows_skip():
 def test_factory_no_detection_modes():
     for mode in ('clean', 'attack_only'):
         assert create_detector(mode, SimConfig(), None) is None
+
+
+def test_calibration_test_separation_and_fresh_instances():
+    cfg = SimConfig()
+
+    static_a = create_detector('static', cfg, ROOT/'calibration.csv')
+    static_b = create_detector('static', cfg, ROOT/'calibration.csv')
+
+    adaptive_a = create_detector('adaptive', cfg, ROOT/'calibration.csv')
+    adaptive_b = create_detector('adaptive', cfg, ROOT/'calibration.csv')
+
+    # Each run must have a fresh model.
+    assert static_a.model is not static_b.model
+    assert adaptive_a.model is not adaptive_b.model
+
+    # Static and adaptive models must also be separate.
+    assert static_a.model is not adaptive_a.model
+
+    # Calibration data must not remain in the live buffer.
+    for detector in (adaptive_a, adaptive_b):
+        assert detector.rows == []
+        assert detector.seen == set()
+        assert detector.retrain_times == []
+        assert detector.retrain_rows == [] 
+
+def test_periodic_window_edges_and_model_preservation():
+    cfg = SimConfig()
+    d = create_detector(
+        'adaptive', cfg, ROOT / 'calibration.csv'
+    )
+    rows = pairs('stream.csv')
+
+    for t in range(1, 91):
+        for o, f in rows:
+            if f.available_s == t:
+                d.learn(o, f)
+
+        d.retrain_if_due(t)
+
+    assert d.retrain_times == [30, 60, 90]
+    assert d.retrain_rows == [16, 40, 16]
+
+    assert len(d.rows) == 16
+
+    for o, f in d.rows:
+        assert 30 < o.window_end_s <= 90
+        assert f.available_s <= 90
+
+    model = d.model
+
+    assert d.retrain_if_due(90) is False
+    assert d.model is model
+
+    for t in range(91, 121):
+        assert d.retrain_if_due(t) is False
+
+    assert len(d.rows) == 0
+    assert d.model is model
+    assert d.predict(rows[0][0]).risk is not None
+
+def test_sparse_window_does_not_replace_model():
+    cfg = SimConfig()
+    d = create_detector(
+        'adaptive', cfg, ROOT / 'calibration.csv'
+    )
+
+    model = d.model
+    rows = pairs('stream.csv')[:9]
+
+    for t in range(1, 31):
+        for o, f in rows:
+            if f.available_s == t:
+                d.learn(o, f)
+
+        assert d.retrain_if_due(t) is False
+
+    assert len(d.rows) == 9
+    assert {f.label for o, f in d.rows} == {0, 1}
+    assert d.model is model
+    assert d.retrain_times == []
+    assert d.retrain_rows == []
