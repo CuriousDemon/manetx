@@ -3,40 +3,70 @@ import math
 import random
 from pathlib import Path
 
+import networkx as nx
 import pytest
 
-from common.schemas import NodeState
+from common.schemas import NodeState, Packet
 from config import SimConfig
 from routing.secure_routing import find_route
 from simulation.mobility import update_positions
-from simulation.network import attach_neighbors, build_graph, create_nodes
+from simulation.network import (
+    attach_neighbors,
+    build_graph,
+    create_nodes,
+)
+from simulation.packet import generate_packets, transmit_packet
 
-ROOT = Path(__file__).resolve().parents[1] / 'data/fixtures/m1'
-
-
-
-
-
-
+ROOT = Path(__file__).resolve().parents[1] / "data/fixtures/m1"
 
 
 def read(name):
-    with (ROOT / name).open(newline='', encoding='utf-8') as f:
+    with (ROOT / name).open(newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
+
 def graph():
-    return build_graph([NodeState(int(r['node_id']), float(r['x_m']), float(r['y_m']), float(r['speed_mps']), ()) for r in read('nodes.csv')], 60)
+    return build_graph(
+        [
+            NodeState(
+                int(r["node_id"]),
+                float(r["x_m"]),
+                float(r["y_m"]),
+                float(r["speed_mps"]),
+                (),
+            )
+            for r in read("nodes.csv")
+        ],
+        60,
+    )
+
 
 def test_graph_fixture():
     g = graph()
     assert set(g.nodes) == set(range(5))
-    assert {tuple(sorted(e)) for e in g.edges} == {(int(r['u']), int(r['v'])) for r in read('expected_edges.csv')}
+    assert {tuple(sorted(e)) for e in g.edges} == {
+        (int(r["u"]), int(r["v"])) for r in read("expected_edges.csv")
+    }
+
 
 def test_routing_fixture():
     g = graph()
-    for r in read('route_cases.csv'):
-        expected = tuple(map(int, r['expected_route'].split(';'))) if r['expected_route'] else ()
-        assert find_route(g, int(r['source']), int(r['destination']), {int(r['risk_node']): float(r['risk'])}, 5) == expected
+    for r in read("route_cases.csv"):
+        expected = (
+            tuple(map(int, r["expected_route"].split(";")))
+            if r["expected_route"]
+            else ()
+        )
+        assert (
+            find_route(
+                g,
+                int(r["source"]),
+                int(r["destination"]),
+                {int(r["risk_node"]): float(r["risk"])},
+                5,
+            )
+            == expected
+        )
 
 
 def test_create_nodes():
@@ -49,28 +79,17 @@ def test_create_nodes():
 
     assert len(nodes) == cfg.num_nodes
 
-    assert [node.node_id for node in nodes] == list(
-        range(cfg.num_nodes)
-    )
+    assert [node.node_id for node in nodes] == list(range(cfg.num_nodes))
 
     for node in nodes:
-
         assert 0 <= node.x_m <= cfg.area_m
         assert 0 <= node.y_m <= cfg.area_m
 
-        assert (
-            cfg.min_speed_mps
-            <= node.speed_mps
-            <= cfg.max_speed_mps
-        )
+        assert cfg.min_speed_mps <= node.speed_mps <= cfg.max_speed_mps
 
         assert node.neighbors == ()
 
-    assert nodes == create_nodes(
-        cfg,
-        random.Random(cfg.seed)
-    )
-
+    assert nodes == create_nodes(cfg, random.Random(cfg.seed))
 
 
 def test_graph_boundary():
@@ -78,7 +97,7 @@ def test_graph_boundary():
     nodes = [
         NodeState(0, 0, 0, 0, ()),
         NodeState(1, 60, 0, 0, ()),
-        NodeState(2, 0, 61, 0, ())
+        NodeState(2, 0, 61, 0, ()),
     ]
 
     g = build_graph(nodes, 60)
@@ -87,9 +106,7 @@ def test_graph_boundary():
     assert set(g.nodes) == {0, 1, 2}
 
     # Only nodes 0 and 1 should be connected
-    assert {
-        tuple(sorted(edge)) for edge in g.edges
-    } == {(0, 1)}
+    assert {tuple(sorted(edge)) for edge in g.edges} == {(0, 1)}
 
     # Node 2 must remain isolated
     assert g.degree(2) == 0
@@ -98,19 +115,18 @@ def test_graph_boundary():
     assert all(u != v for u, v in g.edges)
 
 
-
 def test_attach_neighbors():
 
     # Read the existing CSV fixture
     nodes = [
         NodeState(
-            int(r['node_id']),
-            float(r['x_m']),
-            float(r['y_m']),
-            float(r['speed_mps']),
-            ()
+            int(r["node_id"]),
+            float(r["x_m"]),
+            float(r["y_m"]),
+            float(r["speed_mps"]),
+            (),
         )
-        for r in read('nodes.csv')
+        for r in read("nodes.csv")
     ]
 
     # Create the network graph
@@ -119,30 +135,17 @@ def test_attach_neighbors():
     # Update the neighbors
     updated_nodes = attach_neighbors(nodes, g)
 
-    expected = {
-        0: (1, 2),
-        1: (0, 2, 3),
-        2: (0, 1, 3),
-        3: (1, 2),
-        4: ()
-    }
+    expected = {0: (1, 2), 1: (0, 2, 3), 2: (0, 1, 3), 3: (1, 2), 4: ()}
 
-    actual = {
-        node.node_id: node.neighbors
-        for node in updated_nodes
-    }
+    actual = {node.node_id: node.neighbors for node in updated_nodes}
 
     assert actual == expected
 
     # Verify original nodes were not modified
-    assert all(
-        node.neighbors == ()
-        for node in nodes
-    )
+    assert all(node.neighbors == () for node in nodes)
 
     # Verify other node properties remain unchanged
     for old, new in zip(nodes, updated_nodes):
-
         assert old.node_id == new.node_id
         assert old.x_m == new.x_m
         assert old.y_m == new.y_m
@@ -154,20 +157,11 @@ def test_mobility_movement():
 
     cfg = SimConfig(tick_s=2)
 
-    nodes = [
-        NodeState(0, 0, 0, 10, (1,))
-    ]
+    nodes = [NodeState(0, 0, 0, 10, (1,))]
 
-    waypoints = {
-        0: (30.0, 40.0)
-    }
+    waypoints = {0: (30.0, 40.0)}
 
-    result = update_positions(
-        nodes,
-        waypoints,
-        cfg,
-        random.Random(42)
-    )
+    result = update_positions(nodes, waypoints, cfg, random.Random(42))
 
     assert result[0].x_m == pytest.approx(12.0)
     assert result[0].y_m == pytest.approx(16.0)
@@ -177,18 +171,12 @@ def test_mobility_movement():
     assert result[0].neighbors == (1,)
 
     # Original node must not change
-    assert nodes == [
-        NodeState(0, 0, 0, 10, (1,))
-    ]
+    assert nodes == [NodeState(0, 0, 0, 10, (1,))]
 
     assert result[0] is not nodes[0]
 
     # Existing waypoint must be preserved
-    assert waypoints == {
-        0: (30.0, 40.0)
-    }
-
-
+    assert waypoints == {0: (30.0, 40.0)}
 
 
 @pytest.mark.parametrize("speed", [5, 20])
@@ -196,78 +184,49 @@ def test_mobility_arrival(speed):
 
     cfg = SimConfig()
 
-    nodes = [
-        NodeState(0, 0, 0, speed, ())
-    ]
+    nodes = [NodeState(0, 0, 0, speed, ())]
 
-    waypoints = {
-        0: (3.0, 4.0)
-    }
+    waypoints = {0: (3.0, 4.0)}
 
     rng = random.Random(42)
 
-    first = update_positions(
-        nodes, waypoints, cfg, rng
-    )
+    first = update_positions(nodes, waypoints, cfg, rng)
 
     # Node should stop exactly at its target
-    assert (
-        first[0].x_m,
-        first[0].y_m
-    ) == (3.0, 4.0)
+    assert (first[0].x_m, first[0].y_m) == (3.0, 4.0)
 
     # Update again after reaching the target
-    second = update_positions(
-        first, waypoints, cfg, rng
-    )
+    second = update_positions(first, waypoints, cfg, rng)
 
     # A new waypoint should be generated
     assert waypoints[0] != (3.0, 4.0)
 
     # Movement must remain within the speed limit
-    assert math.hypot(
-        second[0].x_m - 3,
-        second[0].y_m - 4
-    ) <= speed + 1e-9
-
+    assert math.hypot(second[0].x_m - 3, second[0].y_m - 4) <= speed + 1e-9
 
 
 def test_mobility_stationary():
 
     cfg = SimConfig()
 
-    nodes = [
-        NodeState(0, 20, 30, 0, ())
-    ]
+    nodes = [NodeState(0, 20, 30, 0, ())]
 
-    waypoints = {
-        0: (100.0, 100.0)
-    }
+    waypoints = {0: (100.0, 100.0)}
 
-    result = update_positions(
-        nodes,
-        waypoints,
-        cfg,
-        random.Random(42)
-    )
+    result = update_positions(nodes, waypoints, cfg, random.Random(42))
 
     assert result == nodes
 
     assert result[0] is not nodes[0]
 
-    assert waypoints == {
-        0: (100.0, 100.0)
-    }
+    assert waypoints == {0: (100.0, 100.0)}
 
 
 def test_mobility_seed_bounds():
 
     cfg = SimConfig()
 
-    initial = [
-        NodeState(0, 0, 0, 10, ()),
-        NodeState(1, 500, 500, 20, ())
-    ]
+    initial = [NodeState(0, 0, 0, 10, ()), NodeState(1, 500, 500, 20, ())]
 
     def run(seed):
 
@@ -280,39 +239,26 @@ def test_mobility_seed_bounds():
         history = []
 
         for _ in range(300):
-
             previous = nodes
 
-            nodes = update_positions(
-                nodes,
-                waypoints,
-                cfg,
-                rng
-            )
+            nodes = update_positions(nodes, waypoints, cfg, rng)
 
             for old, new in zip(previous, nodes):
-
                 # Check simulation area boundaries
                 assert 0 <= new.x_m <= cfg.area_m
                 assert 0 <= new.y_m <= cfg.area_m
 
                 # Calculate actual distance moved
-                moved = math.hypot(
-                    new.x_m - old.x_m,
-                    new.y_m - old.y_m
-                )
+                moved = math.hypot(new.x_m - old.x_m, new.y_m - old.y_m)
 
                 # Verify speed limit
-                assert moved <= (
-                    old.speed_mps * cfg.tick_s
-                ) + 1e-9
+                assert moved <= (old.speed_mps * cfg.tick_s) + 1e-9
 
             # Verify waypoint generation
             assert set(waypoints) == {0, 1}
 
             assert all(
-                0 <= x <= cfg.area_m
-                and 0 <= y <= cfg.area_m
+                0 <= x <= cfg.area_m and 0 <= y <= cfg.area_m
                 for x, y in waypoints.values()
             )
 
@@ -325,7 +271,6 @@ def test_mobility_seed_bounds():
 
     # Different seeds should produce different results
     assert run(42) != run(43)
-
 
 
 @pytest.mark.parametrize(
@@ -341,20 +286,16 @@ def test_mobility_seed_bounds():
         ("abc", 200),
         100,
         (float("nan"), 200),
-        (float("inf"), 200)
-    ]
+        (float("inf"), 200),
+    ],
 )
 def test_mobility_invalid_waypoint(invalid_waypoint):
 
     cfg = SimConfig()
 
-    nodes = [
-        NodeState(0, 499, 250, 20, ())
-    ]
+    nodes = [NodeState(0, 499, 250, 20, ())]
 
-    waypoints = {
-        0: invalid_waypoint
-    }
+    waypoints = {0: invalid_waypoint}
 
     rng = random.Random(42)
 
@@ -363,15 +304,10 @@ def test_mobility_invalid_waypoint(invalid_waypoint):
 
     expected_waypoint = (
         expected_rng.uniform(0, cfg.area_m),
-        expected_rng.uniform(0, cfg.area_m)
+        expected_rng.uniform(0, cfg.area_m),
     )
 
-    result = update_positions(
-        nodes,
-        waypoints,
-        cfg,
-        rng
-    )
+    result = update_positions(nodes, waypoints, cfg, rng)
 
     # Invalid waypoint must be replaced
     assert waypoints[0] == expected_waypoint
@@ -383,52 +319,31 @@ def test_mobility_invalid_waypoint(invalid_waypoint):
     assert 0 <= target_y <= cfg.area_m
 
     # Node position must remain valid
+    result = update_positions(nodes, waypoints, cfg, rng)
+
     assert 0 <= result[0].x_m <= cfg.area_m
     assert 0 <= result[0].y_m <= cfg.area_m
 
     # Node must respect its movement limit
-    moved = math.hypot(
-        result[0].x_m - nodes[0].x_m,
-        result[0].y_m - nodes[0].y_m
-    )
+    moved = math.hypot(result[0].x_m - nodes[0].x_m, result[0].y_m - nodes[0].y_m)
 
-    assert moved <= (
-        nodes[0].speed_mps * cfg.tick_s
-    ) + 1e-9
+    assert moved <= (nodes[0].speed_mps * cfg.tick_s) + 1e-9
 
     # Original node must remain unchanged
     assert nodes[0].x_m == 499
     assert nodes[0].y_m == 250
 
 
-
-@pytest.mark.parametrize(
-    "waypoint",
-    [
-        (0, 0),
-        (0, 500),
-        (500, 0),
-        (500, 500)
-    ]
-)
+@pytest.mark.parametrize("waypoint", [(0, 0), (0, 500), (500, 0), (500, 500)])
 def test_mobility_valid_boundary_waypoint(waypoint):
 
     cfg = SimConfig()
 
-    nodes = [
-        NodeState(0, 250, 250, 10, ())
-    ]
+    nodes = [NodeState(0, 250, 250, 10, ())]
 
-    waypoints = {
-        0: waypoint
-    }
+    waypoints = {0: waypoint}
 
-    result = update_positions(
-        nodes,
-        waypoints,
-        cfg,
-        random.Random(42)
-    )
+    result = update_positions(nodes, waypoints, cfg, random.Random(42))
 
     # Valid waypoint must not be replaced
     assert waypoints[0] == waypoint
@@ -436,3 +351,266 @@ def test_mobility_valid_boundary_waypoint(waypoint):
     # Updated node must remain within bounds
     assert 0 <= result[0].x_m <= cfg.area_m
     assert 0 <= result[0].y_m <= cfg.area_m
+
+
+def _packet_test_graph():
+    return nx.Graph([(0, 1), (1, 2)])
+
+
+def _packet_test_data():
+    return Packet(
+        packet_id=10,
+        source=0,
+        destination=2,
+        created_s=7,
+        size_bytes=512,
+    )
+
+
+def _allow_forwarding(node_id, packet, time_s):
+    return True
+
+
+def _high_loss_draw(packet_id, from_node, to_node, time_s):
+    return 0.9
+
+
+def test_packet_generation():
+    cfg = SimConfig()
+    packets = generate_packets(cfg, 0, random.Random(42))
+
+    assert len(packets) == cfg.packets_per_tick
+
+    assert [p.packet_id for p in packets] == list(range(cfg.packets_per_tick))
+
+    for packet in packets:
+        assert packet.source != packet.destination
+        assert 0 <= packet.source < cfg.num_nodes
+        assert 0 <= packet.destination < cfg.num_nodes
+        assert packet.created_s == 0
+        assert packet.size_bytes == cfg.packet_bytes
+
+
+def test_packet_unique_ids():
+    cfg = SimConfig()
+    rng = random.Random(42)
+
+    first = generate_packets(cfg, 0, rng)
+    second = generate_packets(cfg, cfg.tick_s, rng)
+
+    ids = [p.packet_id for p in first + second]
+
+    assert len(ids) == 40
+    assert len(set(ids)) == 40
+    assert ids == list(range(40))
+
+
+def test_packet_seed_reproducibility():
+    cfg = SimConfig()
+
+    first = generate_packets(cfg, 0, random.Random(42))
+    second = generate_packets(cfg, 0, random.Random(42))
+
+    assert first == second
+
+
+def test_packet_benign_chain():
+    cfg = SimConfig()
+    packet = _packet_test_data()
+    graph = _packet_test_graph()
+
+    events, outcome = transmit_packet(
+        packet,
+        (0, 1, 2),
+        graph,
+        _allow_forwarding,
+        _high_loss_draw,
+        cfg,
+    )
+
+    assert len(events) == 2
+    assert events[0].is_relay is False
+    assert events[1].is_relay is True
+
+    assert all(event.forwarded for event in events)
+    assert all(event.link_available for event in events)
+
+    assert all(event.time_s == packet.created_s for event in events)
+
+    assert outcome.delivered is True
+    assert outcome.delay_ms == 10.0
+    assert outcome.reason == "delivered"
+    assert outcome.packet_id == packet.packet_id
+    assert outcome.time_s == packet.created_s
+    assert outcome.size_bytes == packet.size_bytes
+    assert outcome.route == (0, 1, 2)
+
+
+def test_packet_rejected_relay():
+    cfg = SimConfig()
+    packet = _packet_test_data()
+    graph = _packet_test_graph()
+
+    calls = []
+
+    def reject_relay(node_id, packet, time_s):
+        calls.append(node_id)
+        return False
+
+    events, outcome = transmit_packet(
+        packet,
+        (0, 1, 2),
+        graph,
+        reject_relay,
+        _high_loss_draw,
+        cfg,
+    )
+
+    assert calls == [1]
+    assert len(events) == 2
+
+    assert events[0].forwarded is True
+    assert events[1].forwarded is False
+    assert events[1].link_available is True
+
+    assert outcome.delivered is False
+    assert outcome.delay_ms is None
+    assert outcome.reason == "hop_failed"
+
+
+def test_packet_no_route():
+    cfg = SimConfig()
+    packet = _packet_test_data()
+    graph = _packet_test_graph()
+
+    events, outcome = transmit_packet(
+        packet,
+        (),
+        graph,
+        _allow_forwarding,
+        _high_loss_draw,
+        cfg,
+    )
+
+    assert events == []
+    assert outcome.delivered is False
+    assert outcome.delay_ms is None
+    assert outcome.reason == "no_route"
+    assert outcome.route == ()
+
+
+def test_packet_missing_link():
+    cfg = SimConfig()
+    packet = _packet_test_data()
+
+    # Create a network with a missing second link.
+    graph = nx.Graph()
+    graph.add_nodes_from([0, 1, 2])
+    graph.add_edge(0, 1)
+
+    events, outcome = transmit_packet(
+        packet,
+        (0, 1, 2),
+        graph,
+        _allow_forwarding,
+        _high_loss_draw,
+        cfg,
+    )
+
+    # Exactly two hops must be attempted.
+    assert len(events) == 2
+
+    # Verify the first successful hop.
+    assert events[0].from_node == 0
+    assert events[0].to_node == 1
+    assert events[0].is_relay is False
+    assert events[0].link_available is True
+    assert events[0].forwarded is True
+    assert events[0].delay_ms == cfg.hop_delay_ms
+
+    # Verify the failed second hop.
+    assert events[1].from_node == 1
+    assert events[1].to_node == 2
+    assert events[1].is_relay is True
+    assert events[1].link_available is False
+    assert events[1].forwarded is False
+
+    # Failed attempts retain the modeled hop delay.
+    assert events[1].delay_ms == cfg.hop_delay_ms
+
+    # Verify the final unsuccessful packet outcome.
+    assert outcome.delivered is False
+    assert outcome.reason == "hop_failed"
+    assert outcome.delay_ms is None
+    assert outcome.route == (0, 1, 2)
+
+
+def test_packet_normal_loss():
+    cfg = SimConfig(normal_loss=0.05)
+    packet = _packet_test_data()
+    graph = _packet_test_graph()
+
+    def low_draw(packet_id, from_node, to_node, time_s):
+        return 0.01
+
+    events, outcome = transmit_packet(
+        packet,
+        (0, 1, 2),
+        graph,
+        _allow_forwarding,
+        low_draw,
+        cfg,
+    )
+
+    assert len(events) == 1
+    assert events[0].link_available is True
+    assert events[0].forwarded is False
+
+    assert outcome.delivered is False
+    assert outcome.reason == "hop_failed"
+
+
+def test_packet_direct_delivery():
+    cfg = SimConfig()
+    packet = _packet_test_data()
+    graph = nx.Graph([(0, 2)])
+
+    def unexpected_attack(node_id, packet, time_s):
+        pytest.fail("Attack policy must not run at source")
+
+    events, outcome = transmit_packet(
+        packet,
+        (0, 2),
+        graph,
+        unexpected_attack,
+        _high_loss_draw,
+        cfg,
+    )
+
+    assert len(events) == 1
+    assert events[0].is_relay is False
+
+    assert outcome.delivered is True
+    assert outcome.delay_ms == 5.0
+
+
+@pytest.mark.parametrize("num_nodes", [0, 1])
+def test_packet_invalid_node_count(num_nodes):
+    cfg = SimConfig(num_nodes=num_nodes)
+
+    with pytest.raises(
+        ValueError,
+        match="At least two nodes are required",
+    ):
+        generate_packets(cfg, 0, random.Random(42))
+
+
+def test_packet_minimum_node_count():
+    cfg = SimConfig(num_nodes=2)
+
+    packets = generate_packets(cfg, 0, random.Random(42))
+
+    assert len(packets) == cfg.packets_per_tick
+
+    for packet in packets:
+        assert {packet.source, packet.destination} == {0, 1}
