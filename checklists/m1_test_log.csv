@@ -6,4 +6,4 @@ M1-04,No route,Empty route; no_route outcome,Empty route and no_route outcome ve
 M1-05,Benign chain,"2 hop events, delivered, 10 ms","2 hop events, delivered, 10 ms",PASS,test_packet_benign_chain,725e818320f9b534c80233b8439a2dec0f12876e,
 M1-06,Rejected relay,"2 attempted hops, second fails, hop_failed","2 attempted hops, second fails, hop_failed",PASS,test_packet_rejected_relay,725e818320f9b534c80233b8439a2dec0f12876e,
 M1-07,Mobility seed/bounds,Same seed gives identical positions within area,Seed reproducibility and bounds verified,PASS,test_mobility_seed_bounds,725e818320f9b534c80233b8439a2dec0f12876e,
-M1-08,Tick accounting,"300 ticks, 6000 unique outcomes",,NOT RUN,,,
+M1-08,Tick accounting,"300 ticks, 6000 unique outcomes",300 ticks; 6000 unique packet outcomes,PASS,tests/test_m1_acceptance.py::test_simulator_tick_accounting,a37a48eac428e157d3401fae67e716d19b1f77f8,
