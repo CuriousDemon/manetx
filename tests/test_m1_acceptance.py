@@ -812,3 +812,25 @@ def test_routing_inputs_unchanged():
     assert list(graph.edges(data=True)) == list(original_graph.edges(data=True))
 
     assert risks == original_risks
+
+
+@pytest.mark.parametrize(
+    "penalty",
+    [-1.0, float("nan"), float("inf")],
+)
+def test_routing_invalid_penalty(penalty):
+    graph = _routing_test_graph()
+
+    with pytest.raises(ValueError, match="Penalty"):
+        find_route(graph, 0, 3, {}, penalty)
+
+
+@pytest.mark.parametrize(
+    "risk",
+    [-0.5, 1.5, float("nan"), float("inf")],
+)
+def test_routing_invalid_risk(risk):
+    graph = _routing_test_graph()
+
+    with pytest.raises(ValueError, match="Risk scores"):
+        find_route(graph, 0, 3, {1: risk}, 5.0)

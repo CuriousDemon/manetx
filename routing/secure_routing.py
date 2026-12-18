@@ -1,21 +1,30 @@
 """Risk-aware shortest-path routing for the MANET."""
 
+import math
+
 import networkx as nx
 
 
 def find_route(graph, source, destination, risks, penalty):
     """Return a minimum-cost route or an empty tuple if unreachable."""
 
+    # Dijkstra requires nonnegative routing weights.
+    if not math.isfinite(penalty) or penalty < 0:
+        raise ValueError("Penalty must be finite and nonnegative")
+
+    # Risk scores must follow the shared contract.
+    if any(
+        not math.isfinite(risk) or not 0.0 <= risk <= 1.0 for risk in risks.values()
+    ):
+        raise ValueError("Risk scores must be between 0 and 1")
+
     def weight(u, v, attrs):
-        # Do not penalize the destination because
-        # it does not act as an intermediate relay.
+        # The destination is not an intermediate relay.
         if v == destination:
             return 1.0
 
-        # Nodes without a risk prediction receive zero penalty.
         node_risk = risks.get(v, 0.0)
 
-        # Base hop cost plus intermediate-node risk penalty.
         return 1.0 + penalty * node_risk
 
     try:
@@ -29,5 +38,4 @@ def find_route(graph, source, destination, risks, penalty):
         return tuple(route)
 
     except (nx.NetworkXNoPath, nx.NodeNotFound):
-        # Missing or disconnected nodes cannot provide a route.
         return ()
