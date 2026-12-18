@@ -1133,8 +1133,8 @@ def test_simulator_normal_loss(
         assert outcome.reason == reason
 
 
-def test_simulator_rng_independence():
-    """Different risk and attack inputs must not change mobility."""
+def test_simulator_rng_independence(monkeypatch):
+    """Different risk and attack inputs must not change mobility or traffic."""
     cfg = SimConfig(
         duration_s=10,
         num_nodes=20,
@@ -1143,10 +1143,31 @@ def test_simulator_rng_independence():
     engine_a = Simulator(cfg)
     engine_b = Simulator(cfg)
 
+    captured_traffic = []
+
+    def capture_packets(cfg, tick_start, rng):
+        packets = generate_packets(cfg, tick_start, rng)
+
+        captured_traffic.append(
+            tuple(
+                (packet.packet_id, packet.source, packet.destination)
+                for packet in packets
+            )
+        )
+
+        return packets
+
+    monkeypatch.setattr(
+        "simulation.simulator.generate_packets",
+        capture_packets,
+    )
+
     def reject_forwarding(node_id, packet, time_s):
         return False
 
     for _ in range(10):
+        captured_traffic.clear()
+
         result_a = engine_a.step(
             _sim_allow_forwarding,
             {},
@@ -1157,15 +1178,28 @@ def test_simulator_rng_independence():
             {1: 0.95, 2: 0.90},
         )
 
+        # Mobility and topology must remain identical.
         assert result_a.nodes == result_b.nodes
         assert result_a.edges == result_b.edges
 
+        # Both engines must produce the same traffic.
+        assert len(captured_traffic) == 2
+        assert len(captured_traffic[0]) == cfg.packets_per_tick
+        assert captured_traffic[0] == captured_traffic[1]
+
+        # All generated packets must receive an outcome.
         assert [
             outcome.packet_id
             for outcome in result_a.outcomes
         ] == [
+            packet[0] for packet in captured_traffic[0]
+        ]
+
+        assert [
             outcome.packet_id
             for outcome in result_b.outcomes
+        ] == [
+            packet[0] for packet in captured_traffic[1]
         ]
 
 
