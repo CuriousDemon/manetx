@@ -3,18 +3,17 @@ import math
 import random
 from pathlib import Path
 
+import networkx as nx
 import pytest
 
-from common.schemas import NodeState
+from common.schemas import NodeState, Packet
 from config import SimConfig
 from routing.secure_routing import find_route
 from simulation.mobility import update_positions
 from simulation.network import attach_neighbors, build_graph, create_nodes
+from simulation.packet import generate_packets, transmit_packet
 
 ROOT = Path(__file__).resolve().parents[1] / 'data/fixtures/m1'
-
-
-
 
 
 
@@ -436,3 +435,235 @@ def test_mobility_valid_boundary_waypoint(waypoint):
     # Updated node must remain within bounds
     assert 0 <= result[0].x_m <= cfg.area_m
     assert 0 <= result[0].y_m <= cfg.area_m
+
+
+def _packet_test_graph():
+    return nx.Graph([(0, 1), (1, 2)])
+
+
+def _packet_test_data():
+    return Packet(
+        packet_id=10,
+        source=0,
+        destination=2,
+        created_s=7,
+        size_bytes=512,
+    )
+
+
+def _allow_forwarding(node_id, packet, time_s):
+    return True
+
+
+def _high_loss_draw(packet_id, from_node, to_node, time_s):
+    return 0.9
+
+
+def test_packet_generation():
+    cfg = SimConfig()
+    packets = generate_packets(cfg, 0, random.Random(42))
+
+    assert len(packets) == cfg.packets_per_tick
+
+    assert [p.packet_id for p in packets] == list(
+        range(cfg.packets_per_tick)
+    )
+
+    for packet in packets:
+        assert packet.source != packet.destination
+        assert 0 <= packet.source < cfg.num_nodes
+        assert 0 <= packet.destination < cfg.num_nodes
+        assert packet.created_s == 0
+        assert packet.size_bytes == cfg.packet_bytes
+        
+
+
+def test_packet_unique_ids():
+    cfg = SimConfig()
+    rng = random.Random(42)
+
+    first = generate_packets(cfg, 0, rng)
+    second = generate_packets(cfg, cfg.tick_s, rng)
+
+    ids = [p.packet_id for p in first + second]
+
+    assert len(ids) == 40
+    assert len(set(ids)) == 40
+    assert ids == list(range(40))
+
+
+def test_packet_seed_reproducibility():
+    cfg = SimConfig()
+
+    first = generate_packets(cfg, 0, random.Random(42))
+    second = generate_packets(cfg, 0, random.Random(42))
+
+    assert first == second
+
+
+def test_packet_benign_chain():
+    cfg = SimConfig()
+    packet = _packet_test_data()
+    graph = _packet_test_graph()
+
+    events, outcome = transmit_packet(
+        packet,
+        (0, 1, 2),
+        graph,
+        _allow_forwarding,
+        _high_loss_draw,
+        cfg,
+    )
+
+    assert len(events) == 2
+    assert events[0].is_relay is False
+    assert events[1].is_relay is True
+
+    assert all(event.forwarded for event in events)
+    assert all(event.link_available for event in events)
+
+    assert all(
+        event.time_s == packet.created_s
+        for event in events
+    )
+
+    assert outcome.delivered is True
+    assert outcome.delay_ms == 10.0
+    assert outcome.reason == "delivered"
+    assert outcome.packet_id == packet.packet_id
+    assert outcome.time_s == packet.created_s
+    assert outcome.size_bytes == packet.size_bytes
+    assert outcome.route == (0, 1, 2)
+
+
+def test_packet_rejected_relay():
+    cfg = SimConfig()
+    packet = _packet_test_data()
+    graph = _packet_test_graph()
+
+    calls = []
+
+    def reject_relay(node_id, packet, time_s):
+        calls.append(node_id)
+        return False
+
+    events, outcome = transmit_packet(
+        packet,
+        (0, 1, 2),
+        graph,
+        reject_relay,
+        _high_loss_draw,
+        cfg,
+    )
+
+    assert calls == [1]
+    assert len(events) == 2
+
+    assert events[0].forwarded is True
+    assert events[1].forwarded is False
+    assert events[1].link_available is True
+
+    assert outcome.delivered is False
+    assert outcome.delay_ms is None
+    assert outcome.reason == "hop_failed"
+
+
+def test_packet_no_route():
+    cfg = SimConfig()
+    packet = _packet_test_data()
+    graph = _packet_test_graph()
+
+    events, outcome = transmit_packet(
+        packet,
+        (),
+        graph,
+        _allow_forwarding,
+        _high_loss_draw,
+        cfg,
+    )
+
+    assert events == []
+    assert outcome.delivered is False
+    assert outcome.delay_ms is None
+    assert outcome.reason == "no_route"
+    assert outcome.route == ()
+
+
+def test_packet_missing_link():
+    cfg = SimConfig()
+    packet = _packet_test_data()
+
+    graph = nx.Graph()
+    graph.add_nodes_from([0, 1, 2])
+    graph.add_edge(0, 1)
+
+    events, outcome = transmit_packet(
+        packet,
+        (0, 1, 2),
+        graph,
+        _allow_forwarding,
+        _high_loss_draw,
+        cfg,
+    )
+
+    assert len(events) == 2
+
+    assert events[0].forwarded is True
+    assert events[1].link_available is False
+    assert events[1].forwarded is False
+
+    assert outcome.delivered is False
+    assert outcome.reason == "hop_failed"
+    assert outcome.delay_ms is None
+
+
+def test_packet_normal_loss():
+    cfg = SimConfig(normal_loss=0.05)
+    packet = _packet_test_data()
+    graph = _packet_test_graph()
+
+    def low_draw(packet_id, from_node, to_node, time_s):
+        return 0.01
+
+    events, outcome = transmit_packet(
+        packet,
+        (0, 1, 2),
+        graph,
+        _allow_forwarding,
+        low_draw,
+        cfg,
+    )
+
+    assert len(events) == 1
+    assert events[0].link_available is True
+    assert events[0].forwarded is False
+
+    assert outcome.delivered is False
+    assert outcome.reason == "hop_failed"
+
+
+def test_packet_direct_delivery():
+    cfg = SimConfig()
+    packet = _packet_test_data()
+    graph = nx.Graph([(0, 2)])
+
+    def unexpected_attack(node_id, packet, time_s):
+        pytest.fail("Attack policy must not run at source")
+
+    events, outcome = transmit_packet(
+        packet,
+        (0, 2),
+        graph,
+        unexpected_attack,
+        _high_loss_draw,
+        cfg,
+    )
+
+    assert len(events) == 1
+    assert events[0].is_relay is False
+
+    assert outcome.delivered is True
+    assert outcome.delay_ms == 5.0
+
+
+
