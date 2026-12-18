@@ -614,3 +614,201 @@ def test_packet_minimum_node_count():
 
     for packet in packets:
         assert {packet.source, packet.destination} == {0, 1}
+
+
+def _routing_test_graph():
+    """Return a graph with a short path and a longer alternative."""
+    return nx.Graph(
+        [
+            (0, 1),
+            (1, 3),
+            (0, 2),
+            (2, 4),
+            (4, 3),
+        ]
+    )
+
+
+def test_routing_shortest_path():
+    graph = _routing_test_graph()
+
+    route = find_route(
+        graph,
+        source=0,
+        destination=3,
+        risks={},
+        penalty=5.0,
+    )
+
+    assert route == (0, 1, 3)
+    assert isinstance(route, tuple)
+
+
+def test_routing_risk_aware_detour():
+    graph = _routing_test_graph()
+
+    route = find_route(
+        graph,
+        source=0,
+        destination=3,
+        risks={1: 0.9},
+        penalty=5.0,
+    )
+
+    assert route == (0, 2, 4, 3)
+
+
+def test_routing_zero_penalty():
+    graph = _routing_test_graph()
+
+    route = find_route(
+        graph,
+        source=0,
+        destination=3,
+        risks={1: 1.0},
+        penalty=0.0,
+    )
+
+    assert route == (0, 1, 3)
+
+
+def test_routing_endpoint_risks():
+    graph = _routing_test_graph()
+
+    route = find_route(
+        graph,
+        source=0,
+        destination=3,
+        risks={0: 1.0, 3: 1.0},
+        penalty=5.0,
+    )
+
+    assert route == (0, 1, 3)
+
+
+def test_routing_no_path():
+    graph = nx.Graph()
+    graph.add_nodes_from([0, 1, 2])
+    graph.add_edge(0, 1)
+
+    route = find_route(
+        graph,
+        source=0,
+        destination=2,
+        risks={},
+        penalty=5.0,
+    )
+
+    assert route == ()
+
+
+@pytest.mark.parametrize(
+    "source, destination",
+    [
+        (99, 3),
+        (0, 99),
+        (99, 99),
+    ],
+)
+def test_routing_missing_endpoint(source, destination):
+    graph = _routing_test_graph()
+
+    route = find_route(
+        graph,
+        source=source,
+        destination=destination,
+        risks={},
+        penalty=5.0,
+    )
+
+    assert route == ()
+
+
+def test_routing_self_route():
+    graph = _routing_test_graph()
+
+    route = find_route(
+        graph,
+        source=0,
+        destination=0,
+        risks={},
+        penalty=5.0,
+    )
+
+    assert route == (0,)
+
+
+def test_routing_only_risky_path():
+    graph = nx.Graph(
+        [
+            (0, 1),
+            (1, 2),
+        ]
+    )
+
+    route = find_route(
+        graph,
+        source=0,
+        destination=2,
+        risks={1: 1.0},
+        penalty=5.0,
+    )
+
+    assert route == (0, 1, 2)
+
+
+def test_routing_no_route_outcome():
+    cfg = SimConfig()
+    packet = _packet_test_data()
+
+    graph = nx.Graph()
+    graph.add_nodes_from([0, 1, 2])
+    graph.add_edge(0, 1)
+
+    route = find_route(
+        graph,
+        source=packet.source,
+        destination=packet.destination,
+        risks={},
+        penalty=cfg.risk_penalty,
+    )
+
+    assert route == ()
+
+    events, outcome = transmit_packet(
+        packet,
+        route,
+        graph,
+        _allow_forwarding,
+        _high_loss_draw,
+        cfg,
+    )
+
+    assert events == []
+    assert outcome.delivered is False
+    assert outcome.delay_ms is None
+    assert outcome.reason == "no_route"
+    assert outcome.route == ()
+    assert outcome.packet_id == packet.packet_id
+
+
+def test_routing_inputs_unchanged():
+    graph = _routing_test_graph()
+    risks = {1: 0.9}
+
+    original_graph = graph.copy()
+    original_risks = risks.copy()
+
+    find_route(
+        graph,
+        source=0,
+        destination=3,
+        risks=risks,
+        penalty=5.0,
+    )
+
+    assert list(graph.nodes) == list(original_graph.nodes)
+
+    assert list(graph.edges(data=True)) == list(original_graph.edges(data=True))
+
+    assert risks == original_risks
