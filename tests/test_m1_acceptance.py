@@ -1223,3 +1223,99 @@ def test_simulator_invalid_config(kwargs):
 
     with pytest.raises(ValueError):
         Simulator(cfg)
+
+
+def test_simulator_dynamic_topology_snapshot(monkeypatch):
+    """Verify dynamic link removal and historical snapshot stability."""
+    cfg = SimConfig(
+        num_nodes=2,
+        area_m=500.0,
+        range_m=60.0,
+        duration_s=2,
+        tick_s=1,
+        packets_per_tick=1,
+        min_speed_mps=0.0,
+        max_speed_mps=20.0,
+        normal_loss=0.0,
+    )
+
+    # Node 0 remains stationary.
+    # Node 1 moves away at 20 metres per second.
+    initial_nodes = [
+        NodeState(0, 0.0, 0.0, 0.0, ()),
+        NodeState(1, 30.0, 0.0, 20.0, ()),
+    ]
+
+    monkeypatch.setattr(
+        "simulation.simulator.create_nodes",
+        lambda cfg, rng: list(initial_nodes),
+    )
+
+    def move_to_fixed_waypoint(nodes, waypoints, cfg, rng):
+        # Control the waypoint while using real mobility logic.
+        waypoints[1] = (100.0, 0.0)
+
+        return update_positions(
+            nodes,
+            waypoints,
+            cfg,
+            rng,
+        )
+
+    monkeypatch.setattr(
+        "simulation.simulator.update_positions",
+        move_to_fixed_waypoint,
+    )
+
+    engine = Simulator(cfg)
+
+    # First tick: nodes are 50 metres apart.
+    first = engine.step(
+        _sim_allow_forwarding,
+        {},
+    )
+
+    assert first.time_s == 1
+    assert first.edges == ((0, 1),)
+
+    assert first.nodes[1].x_m == pytest.approx(50.0)
+    assert first.nodes[0].neighbors == (1,)
+    assert first.nodes[1].neighbors == (0,)
+
+    assert len(first.events) == 1
+    assert len(first.outcomes) == 1
+
+    assert first.outcomes[0].delivered is True
+    assert first.outcomes[0].reason == "delivered"
+
+    # Second tick: nodes are 70 metres apart.
+    second = engine.step(
+        _sim_allow_forwarding,
+        {},
+    )
+
+    assert second.time_s == 2
+    assert second.edges == ()
+
+    assert second.nodes[1].x_m == pytest.approx(70.0)
+    assert second.nodes[0].neighbors == ()
+    assert second.nodes[1].neighbors == ()
+
+    assert second.events == ()
+    assert len(second.outcomes) == 1
+
+    assert second.outcomes[0].delivered is False
+    assert second.outcomes[0].reason == "no_route"
+    assert second.outcomes[0].route == ()
+    assert second.outcomes[0].delay_ms is None
+
+    # The earlier snapshot must not be changed by later ticks.
+    assert first.nodes[1].x_m == pytest.approx(50.0)
+    assert first.edges == ((0, 1),)
+    assert first.nodes[0].neighbors == (1,)
+    assert first.nodes[1].neighbors == (0,)
+    assert first.outcomes[0].delivered is True
+
+    # Simulation must stop after the configured duration.
+    with pytest.raises(StopIteration):
+        engine.step(_sim_allow_forwarding, {})
