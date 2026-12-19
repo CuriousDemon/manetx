@@ -1,9 +1,9 @@
-test_id,target,expected,actual,status,evidence,commit_sha,reviewer
-M2-01,Benign and blackhole,Benign forwards; blackhole rejects,Attack fixture cases passed,PASS,test_attack_cases_and_determinism,,
-M2-02,Grayhole 0/1,"p=0 forwards; p=1 rejects; reproducible",Grayhole fixture and deterministic decisions passed,PASS,test_attack_cases_and_determinism; test_grayhole_decision_independent_of_call_order,,
-M2-03,On/off boundaries,"19 active; 20 inactive; 40 active",All three boundaries passed,PASS,test_on_off_attack_boundaries,,
-M2-04,Exact feature values,"4; .5; .5; 2.4; .75; .25; 5; 6",All eight expected features matched,PASS,test_exact_features; check_fixtures.py,,
-M2-05,Skip insufficient exposure,2 attempts < 3: skip,Observation correctly skipped,PASS,test_monitor_skips_insufficient_relay_attempts,,
-M2-06,Feedback delay,"Feedback(1,5,15,1); benign label 0",Labels and availability delay passed,PASS,test_feedback_labels_and_delay_boundaries,,
-M2-07,CSV keys and round trip,Exact columns; one joined row; reject missing keys,CSV columns and validation checks passed,PASS,test_dataset_csv_export_and_validation,,
-M2-08,No leakage,Exactly 8 finite features; no labels/IDs,Exactly 8 feature keys; metadata separated; finite values passed,PASS,test_no_data_leakage_in_feature_columns,,
+﻿test_id,target,expected,actual,status,evidence,commit_sha,reviewer
+M2-01,Benign and blackhole,Benign forwards; blackhole rejects,Attack fixture cases passed,PASS,test_attack_cases_and_determinism,2c955812e24ddf0993309067efd926f8acad7a11,
+M2-02,Grayhole 0/1,"p=0 forwards; p=1 rejects; reproducible",Grayhole fixture and deterministic decisions passed,PASS,test_attack_cases_and_determinism; test_grayhole_decision_independent_of_call_order,2c955812e24ddf0993309067efd926f8acad7a11,
+M2-03,On/off boundaries,"19 active; 20 inactive; 40 active",All three boundaries passed,PASS,test_on_off_attack_boundaries,2c955812e24ddf0993309067efd926f8acad7a11,
+M2-04,Exact feature values,"4; .5; .5; 2.4; .75; .25; 5; 6",All eight expected features matched,PASS,test_exact_features; check_fixtures.py,2c955812e24ddf0993309067efd926f8acad7a11,
+M2-05,Skip insufficient exposure,2 attempts < 3: skip,Observation correctly skipped,PASS,test_monitor_skips_insufficient_relay_attempts,2c955812e24ddf0993309067efd926f8acad7a11,
+M2-06,Feedback delay,"Feedback(1,5,15,1); benign label 0",Labels and availability delay passed,PASS,test_feedback_labels_and_delay_boundaries,2c955812e24ddf0993309067efd926f8acad7a11,
+M2-07,CSV keys and round trip,Exact columns; one joined row; reject missing keys,CSV columns and validation checks passed,PASS,test_dataset_csv_export_and_validation,2c955812e24ddf0993309067efd926f8acad7a11,
+M2-08,No leakage,Exactly 8 finite features; no labels/IDs,Exactly 8 feature keys; metadata separated; finite values passed,PASS,test_no_data_leakage_in_feature_columns,2c955812e24ddf0993309067efd926f8acad7a11,
