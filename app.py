@@ -1,13 +1,18 @@
 
 """M4: Streamlit dashboard entry point."""
 
+import csv
 import json
 from pathlib import Path
 
+import pandas as pd
 import streamlit as st
 
+from common.schemas import PacketOutcome, Detection, Feedback
 from dashboard.controls import read_config
 from dashboard.network_view import draw_network
+from dashboard.charts import plot_comparison
+from evaluation.metrics import network_metrics, detection_metrics
 
 
 def apply_custom_style():
@@ -179,6 +184,108 @@ def load_snapshot():
         return json.load(file)
 
 
+def load_performance_metrics():
+    """Load synthetic M4 fixtures and calculate performance metrics."""
+
+    fixture_dir = (
+        Path(__file__).resolve().parent
+        / "data"
+        / "fixtures"
+        / "m4"
+    )
+
+    def read_csv(filename):
+        with (fixture_dir / filename).open(
+            "r",
+            newline="",
+            encoding="utf-8",
+        ) as file:
+            return list(csv.DictReader(file))
+
+    # Read packet outcomes.
+    outcomes = []
+
+    for row in read_csv("outcomes.csv"):
+        outcomes.append(
+            PacketOutcome(
+                packet_id=int(row["packet_id"]),
+                time_s=int(row["time_s"]),
+                size_bytes=int(row["size_bytes"]),
+                delivered=bool(int(row["delivered"])),
+                delay_ms=(
+                    float(row["delay_ms"])
+                    if row["delay_ms"]
+                    else None
+                ),
+                reason=row["reason"],
+                route=(
+                    tuple(map(int, row["route"].split(";")))
+                    if row["route"]
+                    else ()
+                ),
+            )
+        )
+
+    # Read malicious-node predictions.
+    detections = []
+
+    for row in read_csv("detections.csv"):
+        detections.append(
+            Detection(
+                node_id=int(row["node_id"]),
+                window_end_s=int(row["window_end_s"]),
+                prediction=(
+                    int(row["prediction"])
+                    if row["prediction"]
+                    else None
+                ),
+                risk=(
+                    float(row["risk"])
+                    if row["risk"]
+                    else None
+                ),
+                status=row["status"],
+            )
+        )
+
+    # Read delayed feedback labels.
+    feedback = []
+
+    for row in read_csv("feedback.csv"):
+        feedback.append(
+            Feedback(
+                node_id=int(row["node_id"]),
+                window_end_s=int(row["window_end_s"]),
+                available_s=int(row["available_s"]),
+                label=int(row["label"]),
+            )
+        )
+
+    # Calculate network and detection metrics.
+    network = network_metrics(outcomes, duration_s=5)
+    detection = detection_metrics(detections, feedback)
+
+    return network, detection
+
+
+def display_percentage(value):
+    """Format a ratio as a percentage or N/A."""
+
+    if value is None:
+        return "N/A"
+
+    return f"{value:.2%}"
+
+
+def display_number(value, unit=""):
+    """Format a numeric metric or N/A."""
+
+    if value is None:
+        return "N/A"
+
+    return f"{value:.2f} {unit}".strip()
+
+
 def main():
 
     st.set_page_config(
@@ -306,10 +413,118 @@ def main():
         unsafe_allow_html=True,
     )
 
-    show_info_card(
-        "Network performance and malicious-node detection metrics "
-        "will be displayed here after evaluation integration."
-    )
+    try:
+        network, detection = load_performance_metrics()
+
+        show_info_card(
+            "The following values are calculated from the official "
+            "synthetic M4 test fixtures. They are sample test results, "
+            "not measured research experiment results."
+        )
+
+        # Network performance metrics
+        st.markdown("### 🌐 Network Performance")
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Packets Generated",
+            network["generated"],
+        )
+
+        col2.metric(
+            "Packets Delivered",
+            network["delivered"],
+        )
+
+        col3.metric(
+            "Packet Delivery Ratio",
+            display_number(network["pdr_pct"], "%"),
+        )
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Packet Loss",
+            display_number(network["loss_pct"], "%"),
+        )
+
+        col2.metric(
+            "Goodput",
+            display_number(network["goodput_bps"], "bps"),
+        )
+
+        col3.metric(
+            "Mean Packet Delay",
+            display_number(network["mean_delay_ms"], "ms"),
+        )
+
+        st.divider()
+
+        # Malicious node detection metrics
+        st.markdown("### 🛡️ Malicious Node Detection")
+
+        col1, col2, col3, col4 = st.columns(4)
+
+        col1.metric("True Positives", detection["tp"])
+        col2.metric("False Positives", detection["fp"])
+        col3.metric("True Negatives", detection["tn"])
+        col4.metric("False Negatives", detection["fn"])
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric(
+            "Precision",
+            display_percentage(detection["precision"]),
+        )
+
+        col2.metric(
+            "Recall",
+            display_percentage(detection["recall"]),
+        )
+
+        col3.metric(
+            "F1 Score",
+            display_percentage(detection["f1"]),
+        )
+
+        col1, col2 = st.columns(2)
+
+        col1.metric(
+            "False Positive Rate",
+            display_percentage(detection["fpr"]),
+        )
+
+        col2.metric(
+            "Prediction Coverage",
+            display_percentage(
+                detection["prediction_coverage"]
+            ),
+        )
+
+        st.divider()
+
+        # Performance comparison chart
+        st.markdown("### 📈 Performance Comparison Chart")
+
+        chart_data = {
+            **network,
+            **detection,
+        }
+
+        metrics_df = pd.DataFrame([chart_data])
+
+        comparison_fig = plot_comparison(metrics_df)
+
+        st.plotly_chart(
+            comparison_fig,
+            use_container_width=True,
+        )
+
+    except (FileNotFoundError, json.JSONDecodeError, ValueError, KeyError) as error:
+        st.error(
+            f"Unable to calculate performance metrics: {error}"
+        )
 
     st.divider()
 
@@ -321,5 +536,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-
