@@ -6,7 +6,7 @@ from pathlib import Path
 import networkx as nx
 import pytest
 
-from common.schemas import NodeState, Packet
+from common.schemas import NodeState, Packet, StepResult
 from config import SimConfig
 from routing.secure_routing import find_route
 from simulation.mobility import update_positions
@@ -16,6 +16,7 @@ from simulation.network import (
     create_nodes,
 )
 from simulation.packet import generate_packets, transmit_packet
+from simulation.simulator import Simulator
 
 ROOT = Path(__file__).resolve().parents[1] / "data/fixtures/m1"
 
@@ -834,3 +835,391 @@ def test_routing_invalid_risk(risk):
 
     with pytest.raises(ValueError, match="Risk scores"):
         find_route(graph, 0, 3, {1: risk}, 5.0)
+
+
+
+def _sim_allow_forwarding(node_id, packet, time_s):
+    """Simulate a benign forwarding policy."""
+    return True
+
+
+def test_simulator_snapshot():
+    """Verify the first snapshot and its network topology."""
+    cfg = SimConfig()
+    engine = Simulator(cfg)
+
+    result = engine.step(_sim_allow_forwarding, {})
+
+    assert isinstance(result, StepResult)
+    assert result.time_s == cfg.tick_s
+
+    assert isinstance(result.nodes, tuple)
+    assert isinstance(result.edges, tuple)
+    assert isinstance(result.events, tuple)
+    assert isinstance(result.outcomes, tuple)
+
+    assert len(result.nodes) == cfg.num_nodes
+    assert len(result.outcomes) == cfg.packets_per_tick
+
+    assert {node.node_id for node in result.nodes} == set(
+        range(cfg.num_nodes)
+    )
+
+    # Every node must remain inside the simulation area.
+    for node in result.nodes:
+        assert 0 <= node.x_m <= cfg.area_m
+        assert 0 <= node.y_m <= cfg.area_m
+
+    # Independently calculate the expected communication links.
+    expected_edges = set()
+
+    for index, node in enumerate(result.nodes):
+        for other in result.nodes[index + 1:]:
+            distance = math.hypot(
+                node.x_m - other.x_m,
+                node.y_m - other.y_m,
+            )
+
+            if distance <= cfg.range_m:
+                expected_edges.add(
+                    tuple(sorted((node.node_id, other.node_id)))
+                )
+
+    assert result.edges == tuple(sorted(expected_edges))
+
+    # Verify that node neighbors match the current graph.
+    for node in result.nodes:
+        neighbors = []
+
+        for u, v in result.edges:
+            if u == node.node_id:
+                neighbors.append(v)
+            elif v == node.node_id:
+                neighbors.append(u)
+
+        assert node.neighbors == tuple(sorted(neighbors))
+
+    assert all(event.time_s == 0 for event in result.events)
+
+    assert all(
+        outcome.time_s == 0 for outcome in result.outcomes
+    )
+
+
+def test_simulator_tick_accounting():
+    """M1-08: verify 300 ticks and 6000 unique packet outcomes."""
+    cfg = SimConfig()
+    engine = Simulator(cfg)
+
+    total_ticks = 0
+    packet_ids = []
+
+    for tick_start in range(0, cfg.duration_s, cfg.tick_s):
+        result = engine.step(_sim_allow_forwarding, {})
+
+        total_ticks += 1
+
+        assert result.time_s == tick_start + cfg.tick_s
+
+        assert len(result.outcomes) == cfg.packets_per_tick
+
+        for event in result.events:
+            assert event.time_s == tick_start
+
+        for outcome in result.outcomes:
+            assert outcome.time_s == tick_start
+
+            assert outcome.reason in {
+                "delivered",
+                "no_route",
+                "hop_failed",
+            }
+
+            if not outcome.delivered:
+                assert outcome.delay_ms is None
+
+            packet_ids.append(outcome.packet_id)
+
+    assert total_ticks == 300
+    assert len(packet_ids) == 6000
+    assert len(set(packet_ids)) == 6000
+    assert packet_ids == list(range(6000))
+
+    with pytest.raises(StopIteration):
+        engine.step(_sim_allow_forwarding, {})
+
+
+def test_simulator_seed_reproducibility():
+    """Identical configurations must produce identical snapshots."""
+    cfg = SimConfig(
+        num_nodes=20,
+        duration_s=10,
+    )
+
+    engine_a = Simulator(cfg)
+    engine_b = Simulator(cfg)
+
+    risks = {1: 0.95, 2: 0.80}
+    original_risks = risks.copy()
+
+    for _ in range(10):
+        result_a = engine_a.step(
+            _sim_allow_forwarding, risks
+        )
+        result_b = engine_b.step(
+            _sim_allow_forwarding, risks
+        )
+
+        assert result_a == result_b
+
+    assert risks == original_risks
+
+
+def test_simulator_multiple_second_ticks():
+    """Verify clock behavior with a non-default tick duration."""
+    cfg = SimConfig(
+        duration_s=6,
+        tick_s=2,
+        packets_per_tick=3,
+    )
+
+    engine = Simulator(cfg)
+    packet_ids = []
+
+    for tick_start in (0, 2, 4):
+        result = engine.step(_sim_allow_forwarding, {})
+
+        assert result.time_s == tick_start + 2
+
+        assert len(result.outcomes) == 3
+
+        assert all(
+            event.time_s == tick_start
+            for event in result.events
+        )
+
+        assert all(
+            outcome.time_s == tick_start
+            for outcome in result.outcomes
+        )
+
+        packet_ids.extend(
+            outcome.packet_id
+            for outcome in result.outcomes
+        )
+
+    assert packet_ids == list(range(9))
+
+    with pytest.raises(StopIteration):
+        engine.step(_sim_allow_forwarding, {})
+
+
+def test_simulator_risk_and_attack_callback(monkeypatch):
+    """Verify routing and transmission through the real engine."""
+    cfg = SimConfig(
+        num_nodes=5,
+        range_m=60.0,
+        duration_s=1,
+        packets_per_tick=2,
+        min_speed_mps=0.0,
+        max_speed_mps=0.0,
+        normal_loss=0.0,
+    )
+
+    # Use the same topology as the handbook's M1 fixture.
+    nodes = [
+        NodeState(0, 0.0, 50.0, 0.0, ()),
+        NodeState(1, 50.0, 25.0, 0.0, ()),
+        NodeState(2, 50.0, 75.0, 0.0, ()),
+        NodeState(3, 100.0, 50.0, 0.0, ()),
+        NodeState(4, 200.0, 200.0, 0.0, ()),
+    ]
+
+    packets = [
+        Packet(0, 0, 3, 0, cfg.packet_bytes),
+        Packet(1, 0, 4, 0, cfg.packet_bytes),
+    ]
+
+    # Replace only random inputs, not the production routing logic.
+    monkeypatch.setattr(
+        "simulation.simulator.create_nodes",
+        lambda cfg, rng: list(nodes),
+    )
+
+    monkeypatch.setattr(
+        "simulation.simulator.generate_packets",
+        lambda cfg, tick_start, rng: list(packets),
+    )
+
+    risks = {1: 0.95}
+
+    benign_engine = Simulator(cfg)
+
+    benign_result = benign_engine.step(
+        _sim_allow_forwarding,
+        risks,
+    )
+
+    assert len(benign_result.outcomes) == 2
+
+    assert benign_result.outcomes[0].route == (0, 2, 3)
+    assert benign_result.outcomes[0].delivered is True
+    assert benign_result.outcomes[0].delay_ms == 10.0
+
+    assert benign_result.outcomes[1].reason == "no_route"
+    assert benign_result.outcomes[1].route == ()
+    assert benign_result.outcomes[1].delay_ms is None
+
+    assert len(benign_result.events) == 2
+
+    callback_calls = []
+
+    def reject_relay(node_id, packet, time_s):
+        callback_calls.append(
+            (node_id, packet.packet_id, time_s)
+        )
+        return False
+
+    rejecting_engine = Simulator(cfg)
+
+    rejected_result = rejecting_engine.step(
+        reject_relay,
+        risks,
+    )
+
+    assert callback_calls == [(2, 0, 0)]
+
+    assert len(rejected_result.events) == 2
+
+    assert rejected_result.events[0].forwarded is True
+    assert rejected_result.events[1].forwarded is False
+
+    assert rejected_result.outcomes[0].delivered is False
+    assert rejected_result.outcomes[0].reason == "hop_failed"
+    assert rejected_result.outcomes[0].delay_ms is None
+
+    assert rejected_result.outcomes[1].reason == "no_route"
+
+
+@pytest.mark.parametrize(
+    ("normal_loss", "delivered", "reason"),
+    [
+        (0.0, True, "delivered"),
+        (1.0, False, "hop_failed"),
+    ],
+)
+def test_simulator_normal_loss(
+    normal_loss,
+    delivered,
+    reason,
+):
+    """Verify ordinary loss independently of malicious behavior."""
+    cfg = SimConfig(
+        num_nodes=2,
+        range_m=1000.0,
+        duration_s=1,
+        packets_per_tick=5,
+        normal_loss=normal_loss,
+    )
+
+    engine = Simulator(cfg)
+    result = engine.step(_sim_allow_forwarding, {})
+
+    assert len(result.outcomes) == 5
+    assert len(result.events) == 5
+
+    for outcome in result.outcomes:
+        assert outcome.delivered is delivered
+        assert outcome.reason == reason
+
+
+def test_simulator_rng_independence(monkeypatch):
+    """Different risk and attack inputs must not change mobility or traffic."""
+    cfg = SimConfig(
+        duration_s=10,
+        num_nodes=20,
+    )
+
+    engine_a = Simulator(cfg)
+    engine_b = Simulator(cfg)
+
+    captured_traffic = []
+
+    def capture_packets(cfg, tick_start, rng):
+        packets = generate_packets(cfg, tick_start, rng)
+
+        captured_traffic.append(
+            tuple(
+                (packet.packet_id, packet.source, packet.destination)
+                for packet in packets
+            )
+        )
+
+        return packets
+
+    monkeypatch.setattr(
+        "simulation.simulator.generate_packets",
+        capture_packets,
+    )
+
+    def reject_forwarding(node_id, packet, time_s):
+        return False
+
+    for _ in range(10):
+        captured_traffic.clear()
+
+        result_a = engine_a.step(
+            _sim_allow_forwarding,
+            {},
+        )
+
+        result_b = engine_b.step(
+            reject_forwarding,
+            {1: 0.95, 2: 0.90},
+        )
+
+        # Mobility and topology must remain identical.
+        assert result_a.nodes == result_b.nodes
+        assert result_a.edges == result_b.edges
+
+        # Both engines must produce the same traffic.
+        assert len(captured_traffic) == 2
+        assert len(captured_traffic[0]) == cfg.packets_per_tick
+        assert captured_traffic[0] == captured_traffic[1]
+
+        # All generated packets must receive an outcome.
+        assert [
+            outcome.packet_id
+            for outcome in result_a.outcomes
+        ] == [
+            packet[0] for packet in captured_traffic[0]
+        ]
+
+        assert [
+            outcome.packet_id
+            for outcome in result_b.outcomes
+        ] == [
+            packet[0] for packet in captured_traffic[1]
+        ]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"num_nodes": 1},
+        {"tick_s": 0},
+        {"tick_s": -1},
+        {"duration_s": 0},
+        {"duration_s": 5, "tick_s": 2},
+        {"packets_per_tick": 0},
+        {"normal_loss": -0.1},
+        {"normal_loss": 1.1},
+        {"normal_loss": float("nan")},
+    ],
+)
+def test_simulator_invalid_config(kwargs):
+    """Reject configurations that break simulation invariants."""
+    cfg = SimConfig(**kwargs)
+
+    with pytest.raises(ValueError):
+        Simulator(cfg)
