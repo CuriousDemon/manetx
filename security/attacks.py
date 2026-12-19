@@ -1,19 +1,106 @@
 """Canonical public API. Implement bodies; do not rename signatures."""
 
+import math
+import random
+
+
 def assign_malicious_nodes(node_ids, fraction, rng):
     """Return set[int]. Seeded sampling without replacement."""
-    raise NotImplementedError("M2: assign_malicious_nodes")
+
+    fraction = float(fraction)
+
+    if not math.isfinite(fraction) or not 0 <= fraction <= 1:
+        raise ValueError("fraction must be between 0 and 1")
+
+    nodes = list(dict.fromkeys(int(node_id) for node_id in node_ids))
+    count = round(len(nodes) * fraction)
+
+    if count == 0:
+        return set()
+
+    if hasattr(rng, "sample"):
+        selected = rng.sample(nodes, count)
+    elif hasattr(rng, "choice"):
+        selected = rng.choice(nodes, size=count, replace=False)
+    else:
+        raise TypeError("rng must support sample() or choice()")
+
+    return {int(node_id) for node_id in selected}
+
 
 class AttackController:
     def __init__(self, cfg):
-        """Return None. Own private attacker IDs; none mode selects zero."""
-        raise NotImplementedError("M2: AttackController.__init__")
+        """Initialize attack controller and select malicious nodes."""
+
+        self._attack = str(cfg.attack).strip().lower()
+
+        valid_attacks = {"none", "blackhole", "grayhole", "on_off"}
+
+        if self._attack not in valid_attacks:
+            raise ValueError(f"Unknown attack mode: {self._attack}")
+
+        self._rng = random.Random(cfg.seed)
+
+        fraction = float(cfg.malicious_fraction)
+
+        if not math.isfinite(fraction) or not 0 <= fraction <= 1:
+            raise ValueError("malicious_fraction must be between 0 and 1")
+
+        if cfg.num_nodes < 0:
+            raise ValueError("num_nodes cannot be negative")
+
+        if self._attack == "none":
+            self._attacker_ids = set()
+        else:
+            self._attacker_ids = assign_malicious_nodes(
+                range(cfg.num_nodes),
+                fraction,
+                self._rng
+            )
+
+        self._grayhole_loss = float(cfg.grayhole_loss)
+        self._on_off_period_s = float(cfg.on_off_period_s)
+
+        if (
+            not math.isfinite(self._grayhole_loss)
+            or not 0 <= self._grayhole_loss <= 1
+        ):
+            raise ValueError("grayhole_loss must be between 0 and 1")
+
+        if (
+            not math.isfinite(self._on_off_period_s)
+            or self._on_off_period_s <= 0
+        ):
+            raise ValueError("on_off_period_s must be positive")
 
     def is_active(self, node_id, time_s):
-        """Return bool. True only for active malicious state."""
-        raise NotImplementedError("M2: AttackController.is_active")
+        """Return True when a malicious node is currently attacking."""
+
+        if node_id not in self._attacker_ids:
+            return False
+
+        if self._attack == "none":
+            return False
+
+        if self._attack == "on_off":
+            # Active for one period, inactive for the next period.
+            return (time_s % (2 * self._on_off_period_s)) < self._on_off_period_s
+
+        return True
 
     def should_forward(self, node_id, packet, time_s):
-        """Return bool. True permits hop attempt; not final delivery result."""
-        raise NotImplementedError("M2: AttackController.should_forward")
+        """Decide whether the node is allowed to forward a packet."""
 
+        if not self.is_active(node_id, time_s):
+            return True
+
+        if self._attack == "blackhole":
+            return False
+
+        if self._attack == "grayhole":
+            return self._rng.random() >= self._grayhole_loss
+
+        if self._attack == "on_off":
+            return False
+
+        return True
