@@ -1,5 +1,6 @@
 """Canonical public API. Implement bodies; do not rename signatures."""
 
+import hashlib
 import math
 import random
 
@@ -33,6 +34,7 @@ class AttackController:
         """Initialize attack controller and select malicious nodes."""
 
         self._attack = str(cfg.attack).strip().lower()
+        self._seed = cfg.seed
 
         valid_attacks = {"none", "blackhole", "grayhole", "on_off"}
 
@@ -83,8 +85,9 @@ class AttackController:
             return False
 
         if self._attack == "on_off":
-            # Active for one period, inactive for the next period.
-            return (time_s % (2 * self._on_off_period_s)) < self._on_off_period_s
+            return (
+                time_s % (2 * self._on_off_period_s)
+            ) < self._on_off_period_s
 
         return True
 
@@ -98,7 +101,13 @@ class AttackController:
             return False
 
         if self._attack == "grayhole":
-            return self._rng.random() >= self._grayhole_loss
+            # Stable decision for this seed, packet and relay node.
+            key = f"{self._seed}:{packet.packet_id}:{node_id}"
+            digest = hashlib.sha256(key.encode("utf-8")).digest()
+
+            draw = int.from_bytes(digest, "big") / (1 << 256)
+
+            return draw >= self._grayhole_loss
 
         if self._attack == "on_off":
             return False

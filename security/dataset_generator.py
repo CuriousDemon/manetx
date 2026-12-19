@@ -16,7 +16,7 @@ def make_feedback(obs, attempts, controller, cfg):
         if (
             event.is_relay
             and event.from_node == obs.node_id
-            and event.time_s <= obs.window_end_s
+            and event.time_s < obs.window_end_s
             and controller.is_active(event.from_node, event.time_s)
         ):
             label = 1

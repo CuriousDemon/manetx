@@ -45,12 +45,15 @@ def extract_features(attempts, node_samples):
         node_speed_mps = 0.0
 
     if len(node_samples) > 1:
-        changes = sum(
-            set(node_samples[i].neighbors)
-            != set(node_samples[i - 1].neighbors)
+        changes = [
+            len(
+                set(node_samples[i].neighbors)
+                ^ set(node_samples[i - 1].neighbors)
+            )
             for i in range(1, len(node_samples))
-        )
-        neighbor_churn = changes / (len(node_samples) - 1)
+        ]
+
+        neighbor_churn = fmean(changes)
     else:
         neighbor_churn = 0.0
 
