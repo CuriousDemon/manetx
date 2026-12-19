@@ -20,9 +20,21 @@ def test_feature_order():
 
 def test_risk_boundaries():
     for r in read('risk_cases.csv'):
-        result = to_detection(obs(), float(r['risk']) if r['risk'] else None, SimConfig())
+
+        risk = float(r['risk']) if r['risk'] else None
+
+        result = to_detection(obs(), risk, SimConfig())
+
         assert result.status == r['status']
-        assert result.prediction == (int(r['prediction']) if r['prediction'] else None)
+
+        assert result.prediction == (
+            int(r['prediction']) if r['prediction'] else None
+        )
+
+        assert result.risk == risk
+
+        if result.risk is not None:
+            assert 0.0 <= result.risk <= 1.0
 
 import pytest
 from dataclasses import replace
@@ -41,10 +53,33 @@ def pairs(name):
 
 def test_invalid_features():
     o = obs()
-    for bad in ({}, dict(o.features, label=1), dict(o.features, drop_ratio=float('nan'))):
+
+    missing_feature = dict(o.features)
+    del missing_feature['drop_ratio']
+
+    for bad in (
+        {},
+        missing_feature,
+        dict(o.features, label=1),
+        dict(o.features, drop_ratio=float('nan')),
+        dict(o.features, drop_ratio=float('inf')),
+        dict(o.features, drop_ratio=float('-inf'))
+    ):
         with pytest.raises(ValueError):
             feature_vector(replace(o, features=bad))
 
+def test_shuffled_feature_order():
+    o = obs()
+
+    shuffled_features = dict(
+        reversed(list(o.features.items()))
+    )
+
+    shuffled_obs = replace(o, features=shuffled_features)
+
+    expected = [o.features[k] for k in FEATURE_KEYS]
+
+    assert feature_vector(shuffled_obs) == expected
 
 def test_untrained_unknown():
     d = AdaptiveDetector(SimConfig()).predict(obs())
@@ -231,3 +266,92 @@ def test_sparse_window_does_not_replace_model():
     assert d.model is model
     assert d.retrain_times == []
     assert d.retrain_rows == []
+
+def test_model_prediction_and_risk():
+    cfg = SimConfig()
+
+    for mode in ('static', 'adaptive'):
+        detector = create_detector(
+            mode, cfg, ROOT / 'calibration.csv'
+        )
+
+        for o, f in pairs('stream.csv'):
+            result = detector.predict(o)
+
+            expected_risk = detector.model.predict_proba(
+                [feature_vector(o)]
+            )[0][1]
+
+            expected = to_detection(o, expected_risk, cfg)
+
+            assert result.risk == pytest.approx(expected_risk)
+            assert result.prediction == expected.prediction
+            assert result.status == expected.status
+            assert result.node_id == o.node_id
+            assert result.window_end_s == o.window_end_s
+            assert 0.0 <= result.risk <= 1.0
+
+def test_learning_does_not_immediately_change_model():
+    cfg = SimConfig()
+
+    detector = create_detector(
+        'adaptive', cfg, ROOT / 'calibration.csv'
+    )
+
+    original_model = detector.model
+
+    rows = pairs('stream.csv')
+
+    predictions_before = [
+        detector.predict(o) for o, f in rows
+    ]
+
+    for o, f in rows:
+        detector.learn(o, f)
+
+    predictions_after = [
+        detector.predict(o) for o, f in rows
+    ]
+
+    assert detector.model is original_model
+    assert predictions_before == predictions_after
+    assert len(detector.rows) == len(rows)
+    assert detector.retrain_times == []
+
+def test_predictions_after_retraining():
+    cfg = SimConfig()
+
+    detector = create_detector(
+        'adaptive', cfg, ROOT / 'calibration.csv'
+    )
+
+    rows = pairs('stream.csv')
+    retrain_count = 0
+
+    for t in range(1, 121):
+
+        for o, f in rows:
+            if f.available_s == t:
+                detector.learn(o, f)
+
+        if detector.retrain_if_due(t):
+            retrain_count += 1
+
+            for o, f in rows:
+                if o.window_end_s <= t:
+                    result = detector.predict(o)
+
+                    expected_risk = detector.model.predict_proba(
+                        [feature_vector(o)]
+                    )[0][1]
+
+                    expected = to_detection(
+                        o, expected_risk, cfg
+                    )
+
+                    assert result.risk == pytest.approx(expected_risk)
+                    assert result.prediction == expected.prediction
+                    assert result.status == expected.status
+                    assert 0.0 <= result.risk <= 1.0
+
+    assert retrain_count == 3
