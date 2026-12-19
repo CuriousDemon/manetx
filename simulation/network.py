@@ -1,8 +1,11 @@
 """Canonical public API. Implement bodies; do not rename signatures."""
-from dataclasses import replace
-from common.schemas import NodeState
 import math
+from dataclasses import replace
+
 import networkx as nx
+
+from common.schemas import NodeState
+
 
 def create_nodes(cfg, rng):
 
