@@ -355,3 +355,137 @@ def test_predictions_after_retraining():
                     assert 0.0 <= result.risk <= 1.0
 
     assert retrain_count == 3
+
+def test_independent_initial_predictions():
+    from ml.static_model import StaticDetector
+    from ml.train import warm_start_adaptive
+
+    cfg = SimConfig()
+
+    normal = replace(
+        obs(),
+        node_id=1001,
+        features=dict(
+            obs().features,
+            drop_ratio=0.0
+        )
+    )
+
+    malicious = replace(
+        normal,
+        node_id=1002,
+        features=dict(
+            normal.features,
+            drop_ratio=1.0
+        )
+    )
+
+    observations = [normal, malicious]
+
+    feedback = [
+        Feedback(1001, normal.window_end_s,
+                 normal.window_end_s, 0),
+        Feedback(1002, malicious.window_end_s,
+                 malicious.window_end_s, 1)
+    ]
+
+    model = train_static(
+        observations, feedback, cfg.seed
+    )
+
+    static = StaticDetector(model, cfg)
+
+    adaptive = AdaptiveDetector(cfg)
+    warm_start_adaptive(
+        adaptive, observations, feedback
+    )
+
+    for detector in (static, adaptive):
+        result = detector.predict(normal)
+
+        assert result.risk == 0.0
+        assert result.prediction == 0
+        assert result.status == 'normal'
+
+        result = detector.predict(malicious)
+
+        assert result.risk == 1.0
+        assert result.prediction == 1
+        assert result.status == 'high_risk'
+
+def test_independent_predictions_after_retraining():
+    from ml.train import warm_start_adaptive
+
+    cfg = SimConfig()
+
+    normal = replace(
+        obs(),
+        node_id=1001,
+        features=dict(obs().features, drop_ratio=0.0)
+    )
+
+    malicious = replace(
+        normal,
+        node_id=1002,
+        features=dict(normal.features, drop_ratio=1.0)
+    )
+
+    observations = [normal, malicious]
+
+    feedback = [
+        Feedback(1001, normal.window_end_s,
+                 normal.window_end_s, 0),
+        Feedback(1002, malicious.window_end_s,
+                 malicious.window_end_s, 1)
+    ]
+
+    adaptive = AdaptiveDetector(cfg)
+
+    warm_start_adaptive(
+        adaptive, observations, feedback
+    )
+
+    # Verify initial predictions
+    assert adaptive.predict(normal).risk == 0.0
+    assert adaptive.predict(malicious).risk == 1.0
+
+    # Supply new observations with reversed labels
+    for i in range(cfg.min_training_rows):
+        template = normal if i % 2 == 0 else malicious
+
+        new_obs = replace(
+            template,
+            node_id=2000 + i,
+            window_end_s=cfg.retrain_interval_s - cfg.tick_s
+        )
+
+        new_feedback = Feedback(
+            new_obs.node_id,
+            new_obs.window_end_s,
+            cfg.retrain_interval_s,
+            1 if i % 2 == 0 else 0
+        )
+
+        adaptive.learn(new_obs, new_feedback)
+
+    # Learning alone should not change predictions
+    assert adaptive.predict(normal).risk == 0.0
+    assert adaptive.predict(malicious).risk == 1.0
+
+    # Trigger periodic retraining
+    assert adaptive.retrain_if_due(
+        cfg.retrain_interval_s
+    ) is True
+
+    # Verify independently expected new predictions
+    result = adaptive.predict(normal)
+
+    assert result.risk == 1.0
+    assert result.prediction == 1
+    assert result.status == 'high_risk'
+
+    result = adaptive.predict(malicious)
+
+    assert result.risk == 0.0
+    assert result.prediction == 0
+    assert result.status == 'normal'
