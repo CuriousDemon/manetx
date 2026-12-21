@@ -28,17 +28,13 @@ def plot_comparison(metrics_df):
         "prediction_coverage": ("Prediction Coverage", "score"),
     }
 
-    fig = make_subplots(
-        rows=3,
-        cols=3,
-        subplot_titles=[
-            metric_details[key][0] for key in metric_details
-        ],
-        vertical_spacing=0.16,
-        horizontal_spacing=0.10,
-    )
-
-    if metrics_df is None or metrics_df.empty:
+    if metrics_df is None or (
+        isinstance(metrics_df, pd.DataFrame) and metrics_df.empty
+    ):
+        fig = make_subplots(
+            rows=1,
+            cols=1,
+        )
         fig.add_annotation(
             text="No performance data available",
             x=0.5,
@@ -57,6 +53,7 @@ def plot_comparison(metrics_df):
     if not isinstance(metrics_df, pd.DataFrame):
         raise TypeError("metrics_df must be a pandas DataFrame")
 
+    # Select only metric columns that are actually available.
     available_metrics = [
         key for key in metric_details
         if key in metrics_df.columns
@@ -66,6 +63,24 @@ def plot_comparison(metrics_df):
         raise ValueError(
             "metrics_df must contain at least one supported metric column"
         )
+
+    # Generate subplot titles from the same metric list used for plotting.
+    subplot_titles = [
+        metric_details[key][0] for key in available_metrics
+    ]
+
+    # Calculate the required subplot layout dynamically.
+    total_metrics = len(available_metrics)
+    cols = min(3, total_metrics)
+    rows = (total_metrics + cols - 1) // cols
+
+    fig = make_subplots(
+        rows=rows,
+        cols=cols,
+        subplot_titles=subplot_titles,
+        vertical_spacing=0.16,
+        horizontal_spacing=0.10,
+    )
 
     # Create readable labels for each simulation run.
     if "mode" in metrics_df.columns:
@@ -78,13 +93,15 @@ def plot_comparison(metrics_df):
 
     if "seed" in metrics_df.columns:
         labels = labels + " (Seed " + metrics_df["seed"].astype(str) + ")"
-    elif "run_id" in metrics_df.columns:
-        labels = labels + " (" + metrics_df["run_id"].astype(str) + ")"
 
-    # Plot each metric separately because their units differ.
+    # Include run_id even when mode and seed are also available.
+    if "run_id" in metrics_df.columns:
+        labels = labels + " (Run " + metrics_df["run_id"].astype(str) + ")"
+
+    # Plot each available metric in its matching subplot.
     for index, metric in enumerate(available_metrics):
-        row = index // 3 + 1
-        col = index % 3 + 1
+        row = index // cols + 1
+        col = index % cols + 1
 
         values = pd.to_numeric(
             metrics_df[metric],
@@ -118,9 +135,10 @@ def plot_comparison(metrics_df):
     fig.update_layout(
         title="ManetX Performance Comparison",
         template="plotly_dark",
-        height=850,
+        height=max(350, rows * 300),
         showlegend=False,
         margin=dict(t=100, b=60, l=60, r=40),
     )
 
     return fig
+
