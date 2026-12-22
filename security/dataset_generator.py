@@ -91,8 +91,12 @@ def export_dataset(observations, feedback, path, run_id):
         key = (fb.node_id, fb.window_end_s)
         if key in fb_by_key:
             raise ValueError(f"Duplicate feedback key: {key}")
-        if isinstance(fb.label, bool) or fb.label not in (0, 1):
-            raise ValueError(f"Feedback label for {key} must be 0 or 1")
+        if (
+            isinstance(fb.label, bool)
+            or not isinstance(fb.label, int)
+            or fb.label not in (0, 1)
+        ):
+            raise ValueError(f"Feedback label for {key} must be integer 0 or 1")
         if fb.available_s < fb.window_end_s:
             raise ValueError(
                 f"Feedback available_s cannot precede window_end_s for {key}"

@@ -203,3 +203,14 @@ def test_export_dataset_rejects_missing_duplicate_and_invalid(tmp_path):
         export_dataset([bad_obs], [fb], out_csv, "run-1")
 
     assert not out_csv.exists()
+
+
+def test_export_dataset_rejects_float_labels(tmp_path):
+    obs = Observation(1, 5, sample_features())
+    out_csv = tmp_path / "float_label.csv"
+
+    for bad_label in (0.0, 1.0):
+        with pytest.raises(ValueError):
+            export_dataset([obs], [Feedback(1, 5, 15, bad_label)], out_csv, "run-1")
+
+    assert not out_csv.exists()
