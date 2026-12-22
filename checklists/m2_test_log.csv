@@ -4,6 +4,6 @@ M2-02,Grayhole 0/1,"p=0 forwards, p=1 rejects; reproducible",p=0 forwards; p=1 r
 M2-03,On/off boundaries,"19 active, 20 inactive, 40 active",19 active; 20 inactive; 40 active,PASS,test_on_off_attack_boundaries,52eaa82,
 M2-04,Exact feature values,"4, .5, .5, 2.4, .75, .25, 5, 6",All 8 extracted features match expected fixture values,PASS,test_exact_features,6dbb61e,
 M2-05,Skip insufficient exposure,2 attempts < 3: skip,No observation generated for two relay attempts,PASS,test_skip_insufficient_exposure,529688a,
-M2-06,Feedback delay,"Feedback(1,5,15,1); benign label 0",,NOT RUN,,,
-M2-07,CSV keys and round trip,"Exact columns, one joined row, reject missing keys",,NOT RUN,,,
+M2-06,Feedback delay,"Feedback(1,5,15,1); benign label 0","Feedback(1,5,15,1); benign Feedback(1,5,15,0)",PASS,test_make_feedback_delay_and_benign,4ec2380,
+M2-07,CSV keys and round trip,"Exact columns, one joined row, reject missing keys",Exact 13 columns and one joined row written; missing/duplicate/invalid keys rejected,PASS,test_export_dataset_exact_columns_and_round_trip; test_export_dataset_rejects_missing_duplicate_and_invalid,4ec2380,
 M2-08,No leakage,Exactly 8 finite features; no labels/IDs,Exactly 8 finite float FEATURE_KEYS returned without labels or IDs,PASS,test_feature_keys_finite_no_leakage,6dbb61e,
