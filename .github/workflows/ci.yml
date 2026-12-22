@@ -21,4 +21,4 @@ jobs:
 
       # Run acceptance tests for implemented modules.
       - name: Run contract and module acceptance tests
-        run: python -m pytest tests/test_contract.py tests/test_m1_acceptance.py tests/test_m2_issue_7.py tests/test_m3_acceptance.py -q
+        run: python -m pytest tests/test_contract.py tests/test_m1_acceptance.py tests/test_m2_issue_7.py tests/test_m2_issue_8.py tests/test_m3_acceptance.py -q
