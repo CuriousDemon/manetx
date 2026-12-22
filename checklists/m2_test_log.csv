@@ -3,7 +3,7 @@ M2-01,Benign and blackhole,Benign/none forward; active blackhole rejects,Benign 
 M2-02,Grayhole 0/1,"p=0 forwards, p=1 rejects; reproducible",p=0 forwards; p=1 rejects; decisions reproducible,PASS,test_attack_cases_and_determinism; test_on_off_uses_configured_loss_probability,52eaa82,
 M2-03,On/off boundaries,"19 active, 20 inactive, 40 active",19 active; 20 inactive; 40 active,PASS,test_on_off_attack_boundaries,52eaa82,
 M2-04,Exact feature values,"4, .5, .5, 2.4, .75, .25, 5, 6",,NOT RUN,,,
-M2-05,Skip insufficient exposure,2 attempts < 3: skip,,NOT RUN,,,
+M2-05,Skip insufficient exposure,2 attempts < 3: skip,No observation generated for two relay attempts,PASS,test_skip_insufficient_exposure,529688a,
 M2-06,Feedback delay,"Feedback(1,5,15,1); benign label 0",,NOT RUN,,,
 M2-07,CSV keys and round trip,"Exact columns, one joined row, reject missing keys",,NOT RUN,,,
 M2-08,No leakage,Exactly 8 finite features; no labels/IDs,,NOT RUN,,,
