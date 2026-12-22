@@ -37,6 +37,18 @@ def run_simulation(cfg, mode, detector):
     if mode in ("static", "adaptive") and detector is None:
         raise ValueError(f"{mode} mode requires a detector")
 
+    # Validate timing configuration before initializing the simulation.
+    if cfg.tick_s <= 0:
+        raise ValueError("tick_s must be greater than zero")
+
+    if cfg.feature_window_s <= 0:
+        raise ValueError("feature_window_s must be greater than zero")
+
+    if cfg.feature_window_s % cfg.tick_s != 0:
+        raise ValueError(
+            "feature_window_s must be divisible by tick_s"
+        )
+
     # Clean mode uses a copied configuration; the original is unchanged.
     run_cfg = replace(cfg, attack="none") if mode == "clean" else cfg
 

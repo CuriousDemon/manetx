@@ -81,6 +81,7 @@ class FakeDetector:
         self.learned = []
         self.retrain_calls = []
         self.predicted = []
+        self.events = []
 
     def predict(self, obs):
         self.predicted.append(obs)
@@ -95,9 +96,11 @@ class FakeDetector:
 
     def learn(self, obs, feedback):
         self.learned.append((obs, feedback))
+        self.events.append(("learn", feedback.available_s))
 
     def retrain_if_due(self, time_s):
         self.retrain_calls.append(time_s)
+        self.events.append(("retrain", time_s))
         return False
 
 
@@ -109,13 +112,14 @@ def prepare_runner(monkeypatch):
     monkeypatch.setattr(runner, "AttackController", FakeController)
     monkeypatch.setattr(runner, "BehaviorMonitor", FakeMonitor)
 
+    # Feedback becomes available after the configured label delay.
     monkeypatch.setattr(
         runner,
         "make_feedback",
         lambda obs, attempts, controller, cfg: Feedback(
             node_id=obs.node_id,
             window_end_s=obs.window_end_s,
-            available_s=10,
+            available_s=obs.window_end_s + cfg.label_delay_s,
             label=1,
         ),
     )
@@ -123,26 +127,47 @@ def prepare_runner(monkeypatch):
     return FakeSimulator
 
 
-# TEST 1: Delayed feedback processing
+# TEST 1: Delayed feedback processing and retraining order
 def test_runner_processes_delayed_feedback(monkeypatch):
     prepare_runner(monkeypatch)
 
-    cfg = replace(SimConfig(), duration_s=10)
+    cfg = replace(SimConfig(), duration_s=20)
     detector = FakeDetector()
 
     result = runner.run_simulation(cfg, "adaptive", detector)
 
-    assert len(result.snapshots) == 10
+    assert len(result.snapshots) == 20
     assert len(result.observations) == 1
     assert len(result.detections) == 1
     assert len(result.feedback) == 1
 
-    # Feedback becomes available at 10 seconds.
+    # Observation ends at 5s; default label delay is 10s.
+    # Therefore feedback must become available at 15s.
+    feedback = result.feedback[0]
+    assert feedback.window_end_s == 5
+    assert feedback.available_s == 15
+
+    # Learning must happen exactly once.
     assert len(detector.learned) == 1
-    assert detector.learned[0][1].available_s == 10
+    assert detector.learned[0][1].available_s == 15
+
+    # No learning occurs before 15 seconds.
+    learn_events = [
+        event for event in detector.events
+        if event[0] == "learn"
+    ]
+    assert learn_events == [("learn", 15)]
 
     # Retraining is checked at every tick.
-    assert detector.retrain_calls == list(range(1, 11))
+    assert detector.retrain_calls == list(range(1, 21))
+
+    # Learning must occur after the 14s retraining check
+    # and before the 15s retraining check.
+    learn_index = detector.events.index(("learn", 15))
+    retrain_14_index = detector.events.index(("retrain", 14))
+    retrain_15_index = detector.events.index(("retrain", 15))
+
+    assert retrain_14_index < learn_index < retrain_15_index
 
 
 # TEST 2: Risk is sent to the next tick
@@ -234,3 +259,20 @@ def test_invalid_mode_is_rejected():
 
     with pytest.raises(ValueError):
         runner.run_simulation(cfg, "invalid", None)
+
+
+# TEST 8: Invalid feature-window divisibility is rejected
+def test_invalid_feature_window_divisibility_is_rejected(monkeypatch):
+    prepare_runner(monkeypatch)
+
+    cfg = replace(
+        SimConfig(),
+        tick_s=2,
+        feature_window_s=5,
+    )
+
+    with pytest.raises(ValueError, match="divisible"):
+        runner.run_simulation(cfg, "adaptive", FakeDetector())
+
+    # Validation must happen before simulation starts.
+    assert FakeSimulator.instances == []
