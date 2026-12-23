@@ -495,7 +495,6 @@ python -c "from ml.comparison import combine_calibration; combine_calibration()"
 
 The resulting calibration.csv file is used for
 initial model training.
-```
 
 ### 8.3 Validation Experiments
 
