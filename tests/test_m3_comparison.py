@@ -138,3 +138,79 @@ def test_comparison_before_retraining():
 
     assert len(static_before) > 0
     assert static_before == adaptive_before
+
+def test_retraining_log_consistency():
+    from ml.comparison import (
+        create_models, load_stream, run_experiment,
+        track_retraining, build_retraining_log
+    )
+    from config import SimConfig
+
+    cfg = SimConfig()
+    _, adaptive = create_models(cfg)
+
+    runtimes, counts = track_retraining(adaptive)
+    run_experiment(adaptive, load_stream(), cfg)
+
+    logs = build_retraining_log(
+        cfg.seed, adaptive, runtimes, counts
+    )
+
+    assert len(logs) == 1
+    assert logs[0]["time_s"] == 30
+    assert logs[0]["training_rows"] == 16
+
+    for row in logs:
+        assert row["training_rows"] == (
+            row["normal_rows"] + row["malicious_rows"]
+        )
+        assert row["normal_rows"] > 0
+        assert row["malicious_rows"] > 0
+        assert row["runtime_ms"] >= 0
+
+
+def test_export_records(tmp_path):
+    import csv
+    from ml.comparison import export_records
+
+    records = [
+        {"seed": 110, "f1": 0.8, "pdr_pct": 90},
+        {"seed": 111, "f1": 0.7}
+    ]
+
+    path = export_records(
+        records, tmp_path / "results.csv"
+    )
+
+    with path.open(newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+
+    assert len(rows) == 2
+    assert rows[0]["pdr_pct"] == "90"
+    assert rows[1]["pdr_pct"] == ""
+
+
+def test_summarize_metrics():
+    from ml.comparison import summarize_metrics
+
+    records = [
+        {
+            "seed": 110,
+            "experiment": "held_out",
+            "mode": "static",
+            "f1": 0.5
+        },
+        {
+            "seed": 111,
+            "experiment": "held_out",
+            "mode": "static",
+            "f1": 1.0
+        }
+    ]
+
+    summary = summarize_metrics(records)
+
+    assert len(summary) == 1
+    assert summary[0]["mean"] == 0.75
+    assert abs(summary[0]["std"] - 0.35355339) < 1e-8
+    assert summary[0]["sample_count"] == 2
