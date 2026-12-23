@@ -73,7 +73,7 @@ The final test experiments produced 30 metric records, 100 retraining records an
 | python tools/check_api.py | PASS - 42 API signatures matched |
 | python tools/check_fixtures.py | PASS - fixture consistency verified |
 | Targeted M3 and runner tests | 35 passed |
-| python -m pytest -q | 133 passed |
+| python -m pytest -q | 141 passed after synchronization with develop |
 
 All checks completed successfully.
 ## Reproducing the experiments
