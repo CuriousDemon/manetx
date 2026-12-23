@@ -1134,16 +1134,48 @@ def test_simulator_normal_loss(
 
 
 def test_simulator_rng_independence(monkeypatch):
-    """Different risk and attack inputs must not change mobility or traffic."""
+    """Verify mobility, traffic and ordinary-loss reproducibility."""
     cfg = SimConfig(
         duration_s=10,
         num_nodes=20,
+        normal_loss=0.05,
+        seed=42,
     )
 
     engine_a = Simulator(cfg)
     engine_b = Simulator(cfg)
 
     captured_traffic = []
+
+    # Record actual ordinary-loss draws from each simulator.
+    loss_draws = {
+        engine_a: {},
+        engine_b: {},
+    }
+
+    original_loss_draw = Simulator._normal_loss_draw
+
+    def capture_loss_draw(
+        self, packet_id, from_node, to_node, time_s
+    ):
+        value = original_loss_draw(
+            self,
+            packet_id,
+            from_node,
+            to_node,
+            time_s,
+        )
+
+        key = (packet_id, from_node, to_node, time_s)
+        loss_draws[self][key] = value
+
+        return value
+
+    monkeypatch.setattr(
+        Simulator,
+        "_normal_loss_draw",
+        capture_loss_draw,
+    )
 
     def capture_packets(cfg, tick_start, rng):
         packets = generate_packets(cfg, tick_start, rng)
@@ -1182,12 +1214,12 @@ def test_simulator_rng_independence(monkeypatch):
         assert result_a.nodes == result_b.nodes
         assert result_a.edges == result_b.edges
 
-        # Both engines must produce the same traffic.
+        # Generated packet IDs and endpoints must remain identical.
         assert len(captured_traffic) == 2
         assert len(captured_traffic[0]) == cfg.packets_per_tick
         assert captured_traffic[0] == captured_traffic[1]
 
-        # All generated packets must receive an outcome.
+        # Every generated packet must receive an outcome.
         assert [
             outcome.packet_id
             for outcome in result_a.outcomes
@@ -1201,6 +1233,18 @@ def test_simulator_rng_independence(monkeypatch):
         ] == [
             packet[0] for packet in captured_traffic[1]
         ]
+
+    # Compare random draws for matching attempted hops.
+    shared_hops = (
+        loss_draws[engine_a].keys()
+        & loss_draws[engine_b].keys()
+    )
+
+    # Prevent the test from passing with no shared hops.
+    assert shared_hops
+
+    for hop in shared_hops:
+        assert loss_draws[engine_a][hop] == loss_draws[engine_b][hop]
 
 
 @pytest.mark.parametrize(

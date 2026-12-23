@@ -291,3 +291,75 @@ def test_integrated_seed_reproducibility(network_cfg):
     assert first.observations == second.observations
     assert first.detections == second.detections
     assert first.feedback == second.feedback
+    
+
+def test_integrated_controlled_risk_transition(monkeypatch):
+    """Verify risk-aware route changes across consecutive ticks."""
+    cfg = SimConfig(
+        num_nodes=4,
+        range_m=60.0,
+        duration_s=2,
+        packets_per_tick=1,
+        min_speed_mps=0.0,
+        max_speed_mps=0.0,
+        normal_loss=0.0,
+        risk_penalty=5.0,
+    )
+
+    nodes = [
+        NodeState(0, 0.0, 50.0, 0.0, ()),
+        NodeState(1, 50.0, 25.0, 0.0, ()),
+        NodeState(2, 50.0, 75.0, 0.0, ()),
+        NodeState(3, 100.0, 50.0, 0.0, ()),
+    ]
+
+    monkeypatch.setattr(
+        simulator_module,
+        "create_nodes",
+        lambda _cfg, _rng: list(nodes),
+    )
+
+    def fixed_packets(cfg, tick_start, _rng):
+        return [
+            Packet(
+                packet_id=tick_start,
+                source=0,
+                destination=3,
+                created_s=tick_start,
+                size_bytes=cfg.packet_bytes,
+            )
+        ]
+
+    monkeypatch.setattr(
+        simulator_module,
+        "generate_packets",
+        fixed_packets,
+    )
+
+    def allow_forwarding(**_kwargs):
+        return True
+
+    engine = Simulator(cfg)
+
+    # Tick 1: Node 2 has a high risk score.
+    first = engine.step(
+        allow_forwarding,
+        {2: 0.95},
+    )
+
+    assert first.outcomes[0].route == (0, 1, 3)
+    assert first.outcomes[0].delivered is True
+
+    # Tick 2: Node 1 now has a high risk score.
+    second = engine.step(
+        allow_forwarding,
+        {1: 0.95},
+    )
+
+    assert second.outcomes[0].route == (0, 2, 3)
+    assert second.outcomes[0].delivered is True
+
+    # The previous route must remain unchanged.
+    assert first.outcomes[0].route == (0, 1, 3)
+    assert first.time_s == 1
+    assert second.time_s == 2
