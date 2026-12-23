@@ -1,0 +1,7 @@
+test_id,target,expected,actual,status,evidence,commit_sha,reviewer
+INT-N01,Four simulation modes,All four modes complete,,NOT RUN,tests/test_integration_m1.py::test_integrated_network_snapshots,,
+INT-N02,Dynamic topology,Positions edges and neighbors remain consistent,,NOT RUN,tests/test_integration_m1.py::test_integrated_network_snapshots,,
+INT-N03,Attack callback,Clean relay forwards and malicious relay rejects,,NOT RUN,tests/test_integration_m1.py::test_integrated_attack_callback,,
+INT-N04,Disconnected network,10 unique no_route outcomes without hop events,,NOT RUN,tests/test_integration_m1.py::test_integrated_disconnected_network,,
+INT-N05,ML risk feedback,Actual ML risks reach simulator with correct timing and TTL,,NOT RUN,tests/test_integration_m1.py::test_integrated_ml_risk_feedback,,
+INT-N06,Reproducibility,Identical snapshots observations detections and feedback,,NOT RUN,tests/test_integration_m1.py::test_integrated_seed_reproducibility,,
