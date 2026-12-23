@@ -1,4 +1,3 @@
-
 """M4: Streamlit dashboard entry point."""
 
 import csv
@@ -13,6 +12,36 @@ from dashboard.controls import read_config
 from dashboard.network_view import draw_network
 from dashboard.charts import plot_comparison
 from evaluation.metrics import network_metrics, detection_metrics
+from evaluation.experiments import run_experiments
+from evaluation.exports import export_experiments
+
+
+ROOT = Path(__file__).resolve().parent
+
+CALIBRATION_PATH = (
+    ROOT
+    / "data"
+    / "fixtures"
+    / "m3"
+    / "calibration.csv"
+)
+
+RESULTS_PATH = ROOT / "results"
+
+EXPERIMENT_MODES = [
+    "clean",
+    "attack_only",
+    "static",
+    "adaptive",
+]
+
+EXPERIMENT_SEEDS = [
+    200,
+    201,
+    202,
+    203,
+    204,
+]
 
 
 def apply_custom_style():
@@ -149,9 +178,52 @@ def apply_custom_style():
         border-color: #294765 !important;
     }
 
-    #MainMenu, footer {
+    /* Download button styling */
+
+    [data-testid="stDownloadButton"] button {
+        background-color: #173b5c !important;
+        color: #ffffff !important;
+        border: 2px solid #42d9ff !important;
+        border-radius: 9px !important;
+        font-weight: 700 !important;
+        min-height: 45px !important;
+    }
+
+    [data-testid="stDownloadButton"] button p,
+    [data-testid="stDownloadButton"] button span,
+    [data-testid="stDownloadButton"] button div {
+        color: #ffffff !important;
+    }
+
+    [data-testid="stDownloadButton"] button:hover {
+        background-color: #087eae !important;
+        border: 2px solid #42d9ff !important;
+    }
+
+    [data-testid="stDownloadButton"] button:focus {
+        outline: 2px solid #42d9ff !important;
+        outline-offset: 3px !important;
+    }
+
+    /* Success alert styling */
+
+    [data-testid="stAlert"] {
+        background-color: #123d35 !important;
+        border: 1px solid #35d39a !important;
+        border-radius: 10px !important;
+    }
+
+    [data-testid="stAlert"] p,
+    [data-testid="stAlert"] span,
+    [data-testid="stAlert"] div {
+        color: #ffffff !important;
+    }
+
+    #MainMenu,
+    footer {
         visibility: hidden;
     }
+
     </style>
     """, unsafe_allow_html=True)
 
@@ -173,7 +245,7 @@ def load_snapshot():
     """Load the official M4 network snapshot fixture."""
 
     fixture_path = (
-        Path(__file__).resolve().parent
+        ROOT
         / "data"
         / "fixtures"
         / "m4"
@@ -187,12 +259,7 @@ def load_snapshot():
 def load_performance_metrics():
     """Load synthetic M4 fixtures and calculate performance metrics."""
 
-    fixture_dir = (
-        Path(__file__).resolve().parent
-        / "data"
-        / "fixtures"
-        / "m4"
-    )
+    fixture_dir = ROOT / "data" / "fixtures" / "m4"
 
     def read_csv(filename):
         with (fixture_dir / filename).open(
@@ -202,7 +269,6 @@ def load_performance_metrics():
         ) as file:
             return list(csv.DictReader(file))
 
-    # Read packet outcomes.
     outcomes = []
 
     for row in read_csv("outcomes.csv"):
@@ -226,7 +292,6 @@ def load_performance_metrics():
             )
         )
 
-    # Read malicious-node predictions.
     detections = []
 
     for row in read_csv("detections.csv"):
@@ -248,7 +313,6 @@ def load_performance_metrics():
             )
         )
 
-    # Read delayed feedback labels.
     feedback = []
 
     for row in read_csv("feedback.csv"):
@@ -261,9 +325,15 @@ def load_performance_metrics():
             )
         )
 
-    # Calculate network and detection metrics.
-    network = network_metrics(outcomes, duration_s=5)
-    detection = detection_metrics(detections, feedback)
+    network = network_metrics(
+        outcomes,
+        duration_s=5,
+    )
+
+    detection = detection_metrics(
+        detections,
+        feedback,
+    )
 
     return network, detection
 
@@ -271,7 +341,7 @@ def load_performance_metrics():
 def display_percentage(value):
     """Format a ratio as a percentage or N/A."""
 
-    if value is None:
+    if value is None or pd.isna(value):
         return "N/A"
 
     return f"{value:.2%}"
@@ -280,10 +350,278 @@ def display_percentage(value):
 def display_number(value, unit=""):
     """Format a numeric metric or N/A."""
 
-    if value is None:
+    if value is None or pd.isna(value):
         return "N/A"
 
     return f"{value:.2f} {unit}".strip()
+
+
+def render_experiment_results(cfg):
+    """Run, display and export actual multi-seed experiments."""
+
+    st.divider()
+
+    st.markdown(
+        '<div class="section-heading">'
+        '🧪 Actual Multi-Seed Experiment Results'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+    show_info_card(
+        "This section runs actual simulation experiments. "
+        "It compares clean, attack-only, static and adaptive modes "
+        "using the same five random seeds. These results are separate "
+        "from the synthetic M4 fixture metrics displayed above."
+    )
+
+    st.write(f"**Simulation duration:** {cfg.duration_s} seconds")
+    st.write(f"**Test seeds:** {EXPERIMENT_SEEDS}")
+    st.write(f"**Experiment modes:** {', '.join(EXPERIMENT_MODES)}")
+
+    st.caption(
+        "One configuration × four modes × five seeds = 20 runs."
+    )
+
+    if not CALIBRATION_PATH.exists():
+        st.error(
+            "Calibration file not found: "
+            f"{CALIBRATION_PATH}"
+        )
+        return
+
+    if st.button(
+        "Run Actual Experiments",
+        type="primary",
+        use_container_width=True,
+    ):
+        try:
+            with st.spinner(
+                "Running 20 simulation experiments. Please wait..."
+            ):
+                experiment_df = run_experiments(
+                    configs=[cfg],
+                    modes=EXPERIMENT_MODES,
+                    calibration_path=str(CALIBRATION_PATH),
+                    seeds=EXPERIMENT_SEEDS,
+                )
+
+                export_dir = export_experiments(
+                    experiment_df,
+                    RESULTS_PATH,
+                )
+
+                st.session_state["m4_experiment_df"] = experiment_df
+                st.session_state["m4_experiment_dir"] = str(export_dir)
+
+            show_info_card(
+                "✅ All experiments completed and exported successfully."
+            )
+
+        except Exception as error:
+            st.error(f"Unable to run experiments: {error}")
+            return
+
+    if "m4_experiment_df" not in st.session_state:
+        st.info(
+            "Click 'Run Actual Experiments' to generate "
+            "the actual multi-seed comparison results."
+        )
+        return
+
+    experiment_df = st.session_state["m4_experiment_df"]
+
+    export_dir = Path(
+        st.session_state["m4_experiment_dir"]
+    )
+
+    if not export_dir.exists():
+        st.warning(
+            "The previous experiment export directory is missing. "
+            "Run the experiments again."
+        )
+        return
+
+    st.divider()
+
+    st.subheader("Experiment Run Summary")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric("Total Runs", len(experiment_df))
+    col2.metric("Simulation Modes", experiment_df["mode"].nunique())
+    col3.metric("Test Seeds", experiment_df["seed"].nunique())
+
+    st.subheader("Individual Experiment Results")
+
+    display_columns = [
+        "mode",
+        "seed",
+        "pdr_pct",
+        "loss_pct",
+        "goodput_bps",
+        "mean_delay_ms",
+        "precision",
+        "recall",
+        "f1",
+        "fp",
+        "fpr",
+        "prediction_coverage",
+        "runtime_s",
+        "retrain_count",
+    ]
+
+    available_columns = [
+        column
+        for column in display_columns
+        if column in experiment_df.columns
+    ]
+
+    st.dataframe(
+        experiment_df[available_columns],
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    st.divider()
+
+    st.subheader(
+        "Performance Comparison: Mean and Standard Deviation"
+    )
+
+    comparison_fig = plot_comparison(experiment_df)
+
+    st.plotly_chart(
+        comparison_fig,
+        use_container_width=True,
+    )
+
+    st.divider()
+
+    st.subheader("Mean and Variability Summary")
+
+    summary_metrics = [
+        "pdr_pct",
+        "loss_pct",
+        "goodput_bps",
+        "mean_delay_ms",
+        "precision",
+        "recall",
+        "f1",
+        "fp",
+        "fpr",
+        "prediction_coverage",
+        "runtime_s",
+    ]
+
+    available_summary_metrics = [
+        metric
+        for metric in summary_metrics
+        if metric in experiment_df.columns
+    ]
+
+    summary_df = (
+        experiment_df
+        .groupby("mode")[available_summary_metrics]
+        .agg(["mean", "std", "count"])
+    )
+
+    summary_df.columns = [
+        f"{metric}_{stat}"
+        for metric, stat in summary_df.columns
+    ]
+
+    summary_df = summary_df.reset_index()
+
+    st.dataframe(
+        summary_df,
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    st.divider()
+
+    st.subheader("Adaptive Model Retraining")
+
+    adaptive_df = experiment_df[
+        experiment_df["mode"] == "adaptive"
+    ]
+
+    if adaptive_df.empty:
+        st.info("No adaptive experiment records are available.")
+    else:
+        retraining_columns = [
+            column
+            for column in [
+                "seed",
+                "retrain_count",
+                "retrain_times",
+                "retrain_sample_counts",
+                "runtime_s",
+            ]
+            if column in adaptive_df.columns
+        ]
+
+        st.dataframe(
+            adaptive_df[retraining_columns],
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    st.divider()
+
+    st.subheader("Download Experiment Results")
+
+    experiments_file = export_dir / "experiments.csv"
+    summary_file = export_dir / "summary.csv"
+    retraining_file = export_dir / "retraining.csv"
+    summary_json_file = export_dir / "summary.json"
+
+    download_col1, download_col2 = st.columns(2)
+
+    with download_col1:
+        if experiments_file.exists():
+            st.download_button(
+                "Download All Experiment Runs",
+                data=experiments_file.read_bytes(),
+                file_name="experiments.csv",
+                mime="text/csv",
+                use_container_width=True,
+                key="download_experiments",
+            )
+
+        if summary_file.exists():
+            st.download_button(
+                "Download Mean and Standard Deviation",
+                data=summary_file.read_bytes(),
+                file_name="summary.csv",
+                mime="text/csv",
+                use_container_width=True,
+                key="download_summary",
+            )
+
+    with download_col2:
+        if retraining_file.exists():
+            st.download_button(
+                "Download Adaptive Retraining Log",
+                data=retraining_file.read_bytes(),
+                file_name="retraining.csv",
+                mime="text/csv",
+                use_container_width=True,
+                key="download_retraining",
+            )
+
+        if summary_json_file.exists():
+            st.download_button(
+                "Download Summary JSON",
+                data=summary_json_file.read_bytes(),
+                file_name="summary.json",
+                mime="application/json",
+                use_container_width=True,
+                key="download_summary_json",
+            )
+
+    st.caption(f"Experiment files saved in: {export_dir}")
 
 
 def main():
@@ -297,7 +635,6 @@ def main():
 
     apply_custom_style()
 
-    # Dashboard header
     st.title("📡 ManetX")
 
     st.subheader(
@@ -311,10 +648,10 @@ def main():
 
     st.divider()
 
-    # Read simulation configuration
+    # Read simulation configuration.
     cfg, mode = read_config()
 
-    # Simulation overview
+    # Simulation overview.
     st.markdown(
         '<div class="section-heading">⚙️ Simulation Overview</div>',
         unsafe_allow_html=True,
@@ -325,6 +662,7 @@ def main():
     col1.metric("Network Nodes", cfg.num_nodes)
     col2.metric("Simulation Duration", f"{cfg.duration_s} s")
     col3.metric("Tick Interval", f"{cfg.tick_s} s")
+
     col4.metric(
         "Simulation Mode",
         mode.replace("_", " ").title(),
@@ -332,7 +670,7 @@ def main():
 
     st.divider()
 
-    # Network configuration
+    # Network configuration.
     st.markdown(
         '<div class="section-heading">🔧 Network Configuration</div>',
         unsafe_allow_html=True,
@@ -366,10 +704,12 @@ def main():
         )
 
         st.write(f"**Attack Type:** {cfg.attack}")
+
         st.write(
             f"**Malicious Node Fraction:** "
             f"{cfg.malicious_fraction:.0%}"
         )
+
         st.write(f"**Risk Threshold:** {cfg.risk_threshold}")
         st.write(f"**Random Seed:** {cfg.seed}")
 
@@ -377,7 +717,7 @@ def main():
 
     st.divider()
 
-    # Network visualization using official M4 fixture
+    # Network visualization.
     st.markdown(
         '<div class="section-heading">🌐 Network Visualization</div>',
         unsafe_allow_html=True,
@@ -386,10 +726,12 @@ def main():
     try:
         snapshot = load_snapshot()
 
-        # No detector predictions are connected yet.
         latest_predictions = []
 
-        fig = draw_network(snapshot, latest_predictions)
+        fig = draw_network(
+            snapshot,
+            latest_predictions,
+        )
 
         st.plotly_chart(
             fig,
@@ -407,7 +749,7 @@ def main():
 
     st.divider()
 
-    # Performance metrics
+    # Existing synthetic fixture metrics.
     st.markdown(
         '<div class="section-heading">📊 Performance Metrics</div>',
         unsafe_allow_html=True,
@@ -422,20 +764,12 @@ def main():
             "not measured research experiment results."
         )
 
-        # Network performance metrics
         st.markdown("### 🌐 Network Performance")
 
         col1, col2, col3 = st.columns(3)
 
-        col1.metric(
-            "Packets Generated",
-            network["generated"],
-        )
-
-        col2.metric(
-            "Packets Delivered",
-            network["delivered"],
-        )
+        col1.metric("Packets Generated", network["generated"])
+        col2.metric("Packets Delivered", network["delivered"])
 
         col3.metric(
             "Packet Delivery Ratio",
@@ -461,7 +795,6 @@ def main():
 
         st.divider()
 
-        # Malicious node detection metrics
         st.markdown("### 🛡️ Malicious Node Detection")
 
         col1, col2, col3, col4 = st.columns(4)
@@ -497,15 +830,12 @@ def main():
 
         col2.metric(
             "Prediction Coverage",
-            display_percentage(
-                detection["prediction_coverage"]
-            ),
+            display_percentage(detection["prediction_coverage"]),
         )
 
         st.divider()
 
-        # Performance comparison chart
-        st.markdown("### 📈 Performance Comparison Chart")
+        st.markdown("### 📈 Fixture Performance Chart")
 
         chart_data = {
             **network,
@@ -521,10 +851,18 @@ def main():
             use_container_width=True,
         )
 
-    except (FileNotFoundError, json.JSONDecodeError, ValueError, KeyError) as error:
+    except (
+        FileNotFoundError,
+        json.JSONDecodeError,
+        ValueError,
+        KeyError,
+    ) as error:
         st.error(
             f"Unable to calculate performance metrics: {error}"
         )
+
+    # Actual multi-seed experiment section.
+    render_experiment_results(cfg)
 
     st.divider()
 
