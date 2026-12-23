@@ -1,14 +1,14 @@
 ﻿"""End-to-end integration tests for M2 security and monitoring with real ManetX events."""
 
-from collections import defaultdict
 import csv
-from dataclasses import replace
 import math
+from collections import defaultdict
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from common.schemas import Detection, FEATURE_KEYS
+from common.schemas import FEATURE_KEYS, Detection
 from config import SimConfig
 from evaluation.runner import run_simulation
 from ml.detector import create_detector
