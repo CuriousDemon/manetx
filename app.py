@@ -27,10 +27,11 @@ from ml.detector import create_detector
 
 ROOT = Path(__file__).resolve().parent
 
+# Use the real M3 research calibration dataset for all actual runs.
 CALIBRATION_PATH = (
     ROOT
     / "data"
-    / "fixtures"
+    / "experiments"
     / "m3"
     / "calibration.csv"
 )
@@ -365,6 +366,75 @@ def display_number(value, unit=""):
 # REAL SIMULATION AND SNAPSHOT REPLAY
 # ============================================================
 
+def latest_predictions_for_snapshot(detections, snapshot_time):
+    """Return each node's latest prediction available at snapshot_time."""
+
+    latest_by_node = {}
+
+    for item in detections:
+        if item.window_end_s > snapshot_time:
+            continue
+
+        previous = latest_by_node.get(item.node_id)
+
+        if (
+            previous is None
+            or item.window_end_s > previous.window_end_s
+        ):
+            latest_by_node[item.node_id] = item
+
+    return list(latest_by_node.values())
+
+
+def render_snapshot_replay(result):
+    """Render a stored snapshot without invoking the simulation runner."""
+
+    snapshots = result.snapshots
+    if not snapshots:
+        st.warning("The simulation returned no snapshots.")
+        return
+
+    st.divider()
+    st.markdown("### Network Snapshot Replay")
+    st.caption(
+        "Move the slider to inspect stored network snapshots. "
+        "Replay uses the saved result and never starts another simulation."
+    )
+
+    snapshot_index = st.slider(
+        "Select Snapshot",
+        min_value=0,
+        max_value=len(snapshots) - 1,
+        value=min(
+            st.session_state.get(
+                "m4_live_snapshot_index",
+                len(snapshots) - 1,
+            ),
+            len(snapshots) - 1,
+        ),
+        key="m4_live_snapshot_index",
+    )
+
+    snapshot = snapshots[snapshot_index]
+    st.write(f"**Simulation time:** {snapshot.time_s} seconds")
+
+    latest_predictions = latest_predictions_for_snapshot(
+        result.detections,
+        snapshot.time_s,
+    )
+    st.caption(f"Predictions available: {len(latest_predictions)}")
+
+    figure = draw_network(snapshot, latest_predictions)
+    st.plotly_chart(
+        figure,
+        use_container_width=True,
+        key=f"m4_network_snapshot_{snapshot_index}",
+    )
+    st.caption(
+        f"Showing snapshot {snapshot_index + 1} of {len(snapshots)}"
+    )
+
+
 def render_live_simulation(cfg, mode):
     """Run a real simulation and replay its stored snapshots."""
 
@@ -565,74 +635,7 @@ def render_live_simulation(cfg, mode):
         display_percentage(detection["prediction_coverage"]),
     )
 
-    # --------------------------------------------------------
-    # SNAPSHOT REPLAY
-    # --------------------------------------------------------
-
-    st.divider()
-    st.markdown("### Network Snapshot Replay")
-
-    st.caption(
-        "Move the slider to inspect stored network snapshots. "
-        "This does not call the simulation runner again."
-    )
-
-    snapshot_index = st.slider(
-        "Select Snapshot",
-        min_value=0,
-        max_value=len(snapshots) - 1,
-        value=min(
-            st.session_state.get(
-                "m4_live_snapshot_index",
-                len(snapshots) - 1,
-            ),
-            len(snapshots) - 1,
-        ),
-        key="m4_live_snapshot_index",
-    )
-
-    snapshot = snapshots[snapshot_index]
-
-    st.write(
-        f"**Simulation time:** {snapshot.time_s} seconds"
-    )
-
-    # Select the latest available prediction per node.
-    latest_by_node = {}
-
-    for item in result.detections:
-
-        if item.window_end_s <= snapshot.time_s:
-
-            previous = latest_by_node.get(item.node_id)
-
-            if (
-                previous is None
-                or item.window_end_s > previous.window_end_s
-            ):
-                latest_by_node[item.node_id] = item
-
-    latest_predictions = list(latest_by_node.values())
-
-    st.caption(
-        f"Predictions available: {len(latest_predictions)}"
-    )
-
-    figure = draw_network(
-        snapshot,
-        latest_predictions,
-    )
-
-    st.plotly_chart(
-        figure,
-        use_container_width=True,
-        key=f"m4_network_snapshot_{snapshot_index}",
-    )
-
-    st.caption(
-        f"Showing snapshot {snapshot_index + 1} "
-        f"of {len(snapshots)}"
-    )
+    render_snapshot_replay(result)
 
 
 # ============================================================
