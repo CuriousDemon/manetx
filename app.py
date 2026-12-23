@@ -1,3 +1,4 @@
+
 """M4: Streamlit dashboard entry point."""
 
 import csv
@@ -12,20 +13,25 @@ from common.schemas import PacketOutcome, Detection, Feedback
 from dashboard.controls import read_config
 from dashboard.network_view import draw_network
 from dashboard.charts import plot_comparison
+
 from evaluation.metrics import network_metrics, detection_metrics
+from evaluation.runner import run_simulation
 from evaluation.experiments import (
     run_experiments,
     build_comparison_config,
 )
 from evaluation.exports import export_experiments
 
+from ml.detector import create_detector
+
 
 ROOT = Path(__file__).resolve().parent
 
+# Use the real M3 research calibration dataset for all actual runs.
 CALIBRATION_PATH = (
     ROOT
     / "data"
-    / "fixtures"
+    / "experiments"
     / "m3"
     / "calibration.csv"
 )
@@ -47,6 +53,10 @@ EXPERIMENT_SEEDS = [
     204,
 ]
 
+
+# ============================================================
+# DASHBOARD STYLING
+# ============================================================
 
 def apply_custom_style():
     """Apply ManetX dark cybersecurity dashboard theme."""
@@ -228,7 +238,7 @@ def apply_custom_style():
 
 
 def show_info_card(message):
-    """Display readable information inside a custom dark card."""
+    """Display information inside a custom dark card."""
 
     st.markdown(
         f"""
@@ -239,6 +249,10 @@ def show_info_card(message):
         unsafe_allow_html=True,
     )
 
+
+# ============================================================
+# FIXTURE LOADING
+# ============================================================
 
 def load_snapshot():
     """Load the official M4 network snapshot fixture."""
@@ -256,7 +270,7 @@ def load_snapshot():
 
 
 def load_performance_metrics():
-    """Load synthetic M4 fixtures and calculate performance metrics."""
+    """Load synthetic M4 fixtures and calculate metrics."""
 
     fixture_dir = ROOT / "data" / "fixtures" / "m4"
 
@@ -324,15 +338,8 @@ def load_performance_metrics():
             )
         )
 
-    network = network_metrics(
-        outcomes,
-        duration_s=5,
-    )
-
-    detection = detection_metrics(
-        detections,
-        feedback,
-    )
+    network = network_metrics(outcomes, duration_s=5)
+    detection = detection_metrics(detections, feedback)
 
     return network, detection
 
@@ -355,6 +362,286 @@ def display_number(value, unit=""):
     return f"{value:.2f} {unit}".strip()
 
 
+# ============================================================
+# REAL SIMULATION AND SNAPSHOT REPLAY
+# ============================================================
+
+def latest_predictions_for_snapshot(detections, snapshot_time):
+    """Return each node's latest prediction available at snapshot_time."""
+
+    latest_by_node = {}
+
+    for item in detections:
+        if item.window_end_s > snapshot_time:
+            continue
+
+        previous = latest_by_node.get(item.node_id)
+
+        if (
+            previous is None
+            or item.window_end_s > previous.window_end_s
+        ):
+            latest_by_node[item.node_id] = item
+
+    return list(latest_by_node.values())
+
+
+def render_snapshot_replay(result):
+    """Render a stored snapshot without invoking the simulation runner."""
+
+    snapshots = result.snapshots
+    if not snapshots:
+        st.warning("The simulation returned no snapshots.")
+        return
+
+    st.divider()
+    st.markdown("### Network Snapshot Replay")
+    st.caption(
+        "Move the slider to inspect stored network snapshots. "
+        "Replay uses the saved result and never starts another simulation."
+    )
+
+    snapshot_index = st.slider(
+        "Select Snapshot",
+        min_value=0,
+        max_value=len(snapshots) - 1,
+        value=min(
+            st.session_state.get(
+                "m4_live_snapshot_index",
+                len(snapshots) - 1,
+            ),
+            len(snapshots) - 1,
+        ),
+        key="m4_live_snapshot_index",
+    )
+
+    snapshot = snapshots[snapshot_index]
+    st.write(f"**Simulation time:** {snapshot.time_s} seconds")
+
+    latest_predictions = latest_predictions_for_snapshot(
+        result.detections,
+        snapshot.time_s,
+    )
+    st.caption(f"Predictions available: {len(latest_predictions)}")
+
+    figure = draw_network(snapshot, latest_predictions)
+    st.plotly_chart(
+        figure,
+        use_container_width=True,
+        key=f"m4_network_snapshot_{snapshot_index}",
+    )
+    st.caption(
+        f"Showing snapshot {snapshot_index + 1} of {len(snapshots)}"
+    )
+
+
+def render_live_simulation(cfg, mode):
+    """Run a real simulation and replay its stored snapshots."""
+
+    st.divider()
+
+    st.markdown(
+        '<div class="section-heading">'
+        'Real Simulation and Snapshot Replay'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+    show_info_card(
+        "Run the actual MANET simulation using the selected mode. "
+        "Results are stored in the current dashboard session. "
+        "You can replay snapshots without running the simulation again."
+    )
+
+    if not CALIBRATION_PATH.exists():
+        st.error(
+            f"Calibration file not found: {CALIBRATION_PATH}"
+        )
+        return
+
+    if st.button(
+        "Run Simulation",
+        type="primary",
+        use_container_width=True,
+        key="m4_run_simulation",
+    ):
+        try:
+            with st.spinner(
+                f"Running actual {mode} simulation..."
+            ):
+                detector = create_detector(
+                    mode,
+                    cfg,
+                    calibration_path=str(CALIBRATION_PATH),
+                )
+
+                result = run_simulation(
+                    cfg=cfg,
+                    mode=mode,
+                    detector=detector,
+                )
+
+            # Store the complete real result.
+            st.session_state["m4_live_result"] = result
+
+            # Store the configuration associated with this result.
+            st.session_state["m4_live_config"] = asdict(cfg)
+            st.session_state["m4_live_mode"] = mode
+
+            # Reset replay selection for the new simulation.
+            st.session_state["m4_live_snapshot_index"] = (
+                len(result.snapshots) - 1
+                if result.snapshots
+                else 0
+            )
+
+            st.success(
+                "Actual simulation completed successfully."
+            )
+
+        except Exception as error:
+            st.error(f"Simulation failed: {error}")
+            return
+
+    result = st.session_state.get("m4_live_result")
+
+    if result is None:
+        st.info(
+            "Click Run Simulation to generate actual network results."
+        )
+        return
+
+    snapshots = result.snapshots
+
+    if not snapshots:
+        st.warning("The simulation returned no snapshots.")
+        return
+
+    stored_mode = st.session_state.get("m4_live_mode", "unknown")
+    stored_config = st.session_state.get("m4_live_config", {})
+
+    st.subheader("Stored Simulation Information")
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric("Simulation Mode", stored_mode.replace("_", " ").title())
+    col2.metric("Network Snapshots", len(snapshots))
+    col3.metric("Observations", len(result.observations))
+    col4.metric("Detections", len(result.detections))
+
+    st.caption(
+        "The following results belong to the stored simulation "
+        "configuration, not necessarily the current sidebar settings."
+    )
+
+    with st.expander("View simulation configuration"):
+        st.json(stored_config)
+
+    # --------------------------------------------------------
+    # ACTUAL NETWORK METRICS
+    # --------------------------------------------------------
+
+    outcomes = [
+        outcome
+        for snapshot in snapshots
+        for outcome in snapshot.outcomes
+    ]
+
+    duration = stored_config.get("duration_s", 1)
+
+    network = network_metrics(
+        outcomes,
+        duration_s=duration,
+    )
+
+    st.markdown("### Actual Network Performance")
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric("Generated Packets", network["generated"])
+    col2.metric("Delivered Packets", network["delivered"])
+
+    col3.metric(
+        "Packet Delivery Ratio",
+        display_number(network["pdr_pct"], "%"),
+    )
+
+    col4.metric(
+        "Packet Loss",
+        display_number(network["loss_pct"], "%"),
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Goodput",
+        display_number(network["goodput_bps"], "bps"),
+    )
+
+    col2.metric(
+        "Mean Delay",
+        display_number(network["mean_delay_ms"], "ms"),
+    )
+
+    col3.metric(
+        "Simulation Runtime",
+        display_number(result.runtime_s, "seconds"),
+    )
+
+    # --------------------------------------------------------
+    # ACTUAL DETECTION METRICS
+    # --------------------------------------------------------
+
+    detection = detection_metrics(
+        result.detections,
+        result.feedback,
+    )
+
+    st.markdown("### Actual Detection Performance")
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric("True Positives", detection["tp"])
+    col2.metric("False Positives", detection["fp"])
+    col3.metric("True Negatives", detection["tn"])
+    col4.metric("False Negatives", detection["fn"])
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Precision",
+        display_percentage(detection["precision"]),
+    )
+
+    col2.metric(
+        "Recall",
+        display_percentage(detection["recall"]),
+    )
+
+    col3.metric(
+        "F1 Score",
+        display_percentage(detection["f1"]),
+    )
+
+    col1, col2 = st.columns(2)
+
+    col1.metric(
+        "False Positive Rate",
+        display_percentage(detection["fpr"]),
+    )
+
+    col2.metric(
+        "Prediction Coverage",
+        display_percentage(detection["prediction_coverage"]),
+    )
+
+    render_snapshot_replay(result)
+
+
+# ============================================================
+# MULTI-SEED EXPERIMENTS AND EXPORTS - ISSUE #21
+# ============================================================
+
 def render_experiment_results(cfg):
     """Run, display and export actual multi-seed experiments."""
 
@@ -362,7 +649,7 @@ def render_experiment_results(cfg):
 
     st.markdown(
         '<div class="section-heading">'
-        '🧪 Actual Multi-Seed Experiment Results'
+        'Actual Multi-Seed Experiment Results'
         '</div>',
         unsafe_allow_html=True,
     )
@@ -370,34 +657,32 @@ def render_experiment_results(cfg):
     show_info_card(
         "This section runs actual simulation experiments. "
         "It compares clean, attack-only, static and adaptive modes "
-        "using the same five random seeds. These results are separate "
-        "from the synthetic M4 fixture metrics displayed above."
+        "using the same five random seeds."
     )
 
-    # Restore an attack-enabled configuration for comparisons.
     comparison_cfg = build_comparison_config(cfg)
 
     st.write(
         f"**Simulation duration:** "
         f"{comparison_cfg.duration_s} seconds"
     )
+
     st.write(f"**Test seeds:** {EXPERIMENT_SEEDS}")
+
     st.write(
         f"**Experiment modes:** {', '.join(EXPERIMENT_MODES)}"
     )
 
     st.caption(
-        "One configuration × four modes × five seeds = 20 runs."
+        "One configuration x four modes x five seeds = 20 runs."
     )
 
     if not CALIBRATION_PATH.exists():
         st.error(
-            "Calibration file not found: "
-            f"{CALIBRATION_PATH}"
+            f"Calibration file not found: {CALIBRATION_PATH}"
         )
         return
 
-    # Experiments run only after an explicit button click.
     if st.button(
         "Run Actual Experiments",
         type="primary",
@@ -421,18 +706,21 @@ def render_experiment_results(cfg):
 
                 st.session_state["m4_experiment_df"] = experiment_df
                 st.session_state["m4_experiment_dir"] = str(export_dir)
+
                 st.session_state["m4_experiment_config"] = asdict(
                     comparison_cfg
                 )
+
                 st.session_state["m4_experiment_seeds"] = list(
                     EXPERIMENT_SEEDS
                 )
+
                 st.session_state["m4_experiment_modes"] = list(
                     EXPERIMENT_MODES
                 )
 
             show_info_card(
-                "✅ All experiments completed and exported successfully."
+                "All experiments completed and exported successfully."
             )
 
         except Exception as error:
@@ -441,8 +729,8 @@ def render_experiment_results(cfg):
 
     if "m4_experiment_df" not in st.session_state:
         st.info(
-            "Click 'Run Actual Experiments' to generate "
-            "the actual multi-seed comparison results."
+            "Click Run Actual Experiments to generate "
+            "the multi-seed comparison results."
         )
         return
 
@@ -459,7 +747,6 @@ def render_experiment_results(cfg):
         )
         return
 
-    # Display the configuration associated with stored results.
     stored_config = st.session_state.get(
         "m4_experiment_config"
     )
@@ -486,7 +773,6 @@ def render_experiment_results(cfg):
 
         current_config = asdict(comparison_cfg)
 
-        # The run seed is overridden by the five experiment seeds.
         current_signature = {
             key: value
             for key, value in current_config.items()
@@ -509,21 +795,13 @@ def render_experiment_results(cfg):
             st.warning(
                 "Sidebar settings have changed since these results "
                 "were generated. The displayed results still belong "
-                "to the stored configuration shown above. "
-                "Click 'Run Actual Experiments' to generate results "
-                "using the current settings."
+                "to the stored configuration. Run experiments again "
+                "to use the current settings."
             )
         else:
             st.success(
-                "The current experiment settings match the "
-                "configuration used for these results."
+                "Current settings match the stored experiment configuration."
             )
-
-    else:
-        st.warning(
-            "Configuration metadata is unavailable for these cached "
-            "results. Run the experiments again to save it."
-        )
 
     st.divider()
 
@@ -715,6 +993,10 @@ def render_experiment_results(cfg):
     st.caption(f"Experiment files saved in: {export_dir}")
 
 
+# ============================================================
+# MAIN DASHBOARD
+# ============================================================
+
 def main():
 
     st.set_page_config(
@@ -739,12 +1021,14 @@ def main():
 
     st.divider()
 
-    # Read simulation configuration.
+    # --------------------------------------------------------
+    # CONFIGURATION
+    # --------------------------------------------------------
+
     cfg, mode = read_config()
 
-    # Simulation overview.
     st.markdown(
-        '<div class="section-heading">⚙️ Simulation Overview</div>',
+        '<div class="section-heading">Simulation Overview</div>',
         unsafe_allow_html=True,
     )
 
@@ -761,9 +1045,8 @@ def main():
 
     st.divider()
 
-    # Network configuration.
     st.markdown(
-        '<div class="section-heading">🔧 Network Configuration</div>',
+        '<div class="section-heading">Network Configuration</div>',
         unsafe_allow_html=True,
     )
 
@@ -773,7 +1056,7 @@ def main():
         st.markdown(
             """
             <div class="dashboard-card">
-                <h3>🌐 Network Parameters</h3>
+                <h3>Network Parameters</h3>
             """,
             unsafe_allow_html=True,
         )
@@ -789,7 +1072,7 @@ def main():
         st.markdown(
             """
             <div class="dashboard-card">
-                <h3>🛡️ Security Parameters</h3>
+                <h3>Security Parameters</h3>
             """,
             unsafe_allow_html=True,
         )
@@ -806,87 +1089,52 @@ def main():
 
         st.markdown("</div>", unsafe_allow_html=True)
 
+    # --------------------------------------------------------
+    # REAL SIMULATION WORKFLOW
+    # --------------------------------------------------------
+
+    render_live_simulation(cfg, mode)
+
+    # --------------------------------------------------------
+    # FIXTURE REFERENCE RESULTS
+    # --------------------------------------------------------
+
     st.divider()
 
-    # Network visualization.
     st.markdown(
-        '<div class="section-heading">🌐 Network Visualization</div>',
+        '<div class="section-heading">'
+        'M4 Fixture Reference Results'
+        '</div>',
         unsafe_allow_html=True,
     )
 
-    try:
-        snapshot = load_snapshot()
-
-        latest_predictions = []
-
-        fig = draw_network(
-            snapshot,
-            latest_predictions,
-        )
-
-        st.plotly_chart(
-            fig,
-            use_container_width=True,
-        )
-
-        st.caption(
-            f"Snapshot time: {snapshot['time_s']} seconds | "
-            f"Nodes: {len(snapshot['nodes'])} | "
-            f"Connections: {len(snapshot['edges'])}"
-        )
-
-    except (FileNotFoundError, json.JSONDecodeError) as error:
-        st.error(f"Unable to load network snapshot: {error}")
-
-    st.divider()
-
-    # Existing synthetic fixture metrics.
-    st.markdown(
-        '<div class="section-heading">📊 Performance Metrics</div>',
-        unsafe_allow_html=True,
+    show_info_card(
+        "The following metrics are calculated from the official "
+        "M4 acceptance-test fixtures. They are reference results, "
+        "not the output of the live simulation above."
     )
 
     try:
         network, detection = load_performance_metrics()
 
-        show_info_card(
-            "The following values are calculated from the official "
-            "synthetic M4 test fixtures. They are sample test results, "
-            "not measured research experiment results."
-        )
+        st.markdown("### Fixture Network Performance")
 
-        st.markdown("### 🌐 Network Performance")
+        col1, col2, col3, col4 = st.columns(4)
 
-        col1, col2, col3 = st.columns(3)
-
-        col1.metric("Packets Generated", network["generated"])
-        col2.metric("Packets Delivered", network["delivered"])
+        col1.metric("Generated Packets", network["generated"])
+        col2.metric("Delivered Packets", network["delivered"])
 
         col3.metric(
             "Packet Delivery Ratio",
             display_number(network["pdr_pct"], "%"),
         )
 
-        col1, col2, col3 = st.columns(3)
-
-        col1.metric(
+        col4.metric(
             "Packet Loss",
             display_number(network["loss_pct"], "%"),
         )
 
-        col2.metric(
-            "Goodput",
-            display_number(network["goodput_bps"], "bps"),
-        )
-
-        col3.metric(
-            "Mean Packet Delay",
-            display_number(network["mean_delay_ms"], "ms"),
-        )
-
-        st.divider()
-
-        st.markdown("### 🛡️ Malicious Node Detection")
+        st.markdown("### Fixture Detection Performance")
 
         col1, col2, col3, col4 = st.columns(4)
 
@@ -926,7 +1174,7 @@ def main():
 
         st.divider()
 
-        st.markdown("### 📈 Fixture Performance Chart")
+        st.markdown("### Fixture Performance Chart")
 
         chart_data = {
             **network,
@@ -949,10 +1197,13 @@ def main():
         KeyError,
     ) as error:
         st.error(
-            f"Unable to calculate performance metrics: {error}"
+            f"Unable to calculate fixture performance metrics: {error}"
         )
 
-    # Actual multi-seed experiment section.
+    # --------------------------------------------------------
+    # ISSUE #21 MULTI-SEED EXPERIMENTS
+    # --------------------------------------------------------
+
     render_experiment_results(cfg)
 
     st.divider()

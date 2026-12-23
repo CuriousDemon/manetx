@@ -20,7 +20,7 @@ from evaluation.runner import run_simulation
 from ml.detector import create_detector
 
 
-CALIBRATION_PATH = "data/fixtures/m3/calibration.csv"
+CALIBRATION_PATH = "data/experiments/m3/calibration.csv"
 
 MODES = ["clean", "attack_only", "static", "adaptive"]
 
