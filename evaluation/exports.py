@@ -1,3 +1,4 @@
+
 """Export actual MANET simulation and experiment results."""
 
 import csv
@@ -19,6 +20,7 @@ VALID_MODES = {
     "adaptive",
 }
 
+# Metrics included in experiment summary exports.
 SUMMARY_METRICS = [
     "pdr_pct",
     "loss_pct",
@@ -27,6 +29,7 @@ SUMMARY_METRICS = [
     "precision",
     "recall",
     "f1",
+    "fp",
     "fpr",
     "prediction_coverage",
     "runtime_s",

@@ -2,6 +2,7 @@
 
 import csv
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd
@@ -12,7 +13,10 @@ from dashboard.controls import read_config
 from dashboard.network_view import draw_network
 from dashboard.charts import plot_comparison
 from evaluation.metrics import network_metrics, detection_metrics
-from evaluation.experiments import run_experiments
+from evaluation.experiments import (
+    run_experiments,
+    build_comparison_config,
+)
 from evaluation.exports import export_experiments
 
 
@@ -178,8 +182,6 @@ def apply_custom_style():
         border-color: #294765 !important;
     }
 
-    /* Download button styling */
-
     [data-testid="stDownloadButton"] button {
         background-color: #173b5c !important;
         color: #ffffff !important;
@@ -205,8 +207,6 @@ def apply_custom_style():
         outline-offset: 3px !important;
     }
 
-    /* Success alert styling */
-
     [data-testid="stAlert"] {
         background-color: #123d35 !important;
         border: 1px solid #35d39a !important;
@@ -223,7 +223,6 @@ def apply_custom_style():
     footer {
         visibility: hidden;
     }
-
     </style>
     """, unsafe_allow_html=True)
 
@@ -375,9 +374,17 @@ def render_experiment_results(cfg):
         "from the synthetic M4 fixture metrics displayed above."
     )
 
-    st.write(f"**Simulation duration:** {cfg.duration_s} seconds")
+    # Restore an attack-enabled configuration for comparisons.
+    comparison_cfg = build_comparison_config(cfg)
+
+    st.write(
+        f"**Simulation duration:** "
+        f"{comparison_cfg.duration_s} seconds"
+    )
     st.write(f"**Test seeds:** {EXPERIMENT_SEEDS}")
-    st.write(f"**Experiment modes:** {', '.join(EXPERIMENT_MODES)}")
+    st.write(
+        f"**Experiment modes:** {', '.join(EXPERIMENT_MODES)}"
+    )
 
     st.caption(
         "One configuration × four modes × five seeds = 20 runs."
@@ -390,6 +397,7 @@ def render_experiment_results(cfg):
         )
         return
 
+    # Experiments run only after an explicit button click.
     if st.button(
         "Run Actual Experiments",
         type="primary",
@@ -400,7 +408,7 @@ def render_experiment_results(cfg):
                 "Running 20 simulation experiments. Please wait..."
             ):
                 experiment_df = run_experiments(
-                    configs=[cfg],
+                    configs=[comparison_cfg],
                     modes=EXPERIMENT_MODES,
                     calibration_path=str(CALIBRATION_PATH),
                     seeds=EXPERIMENT_SEEDS,
@@ -413,6 +421,15 @@ def render_experiment_results(cfg):
 
                 st.session_state["m4_experiment_df"] = experiment_df
                 st.session_state["m4_experiment_dir"] = str(export_dir)
+                st.session_state["m4_experiment_config"] = asdict(
+                    comparison_cfg
+                )
+                st.session_state["m4_experiment_seeds"] = list(
+                    EXPERIMENT_SEEDS
+                )
+                st.session_state["m4_experiment_modes"] = list(
+                    EXPERIMENT_MODES
+                )
 
             show_info_card(
                 "✅ All experiments completed and exported successfully."
@@ -442,6 +459,72 @@ def render_experiment_results(cfg):
         )
         return
 
+    # Display the configuration associated with stored results.
+    stored_config = st.session_state.get(
+        "m4_experiment_config"
+    )
+
+    stored_seeds = st.session_state.get(
+        "m4_experiment_seeds",
+        [],
+    )
+
+    stored_modes = st.session_state.get(
+        "m4_experiment_modes",
+        [],
+    )
+
+    st.subheader("Configuration Used for These Results")
+
+    if stored_config is not None:
+
+        with st.expander(
+            "View stored experiment configuration",
+            expanded=False,
+        ):
+            st.json(stored_config)
+
+        current_config = asdict(comparison_cfg)
+
+        # The run seed is overridden by the five experiment seeds.
+        current_signature = {
+            key: value
+            for key, value in current_config.items()
+            if key != "seed"
+        }
+
+        stored_signature = {
+            key: value
+            for key, value in stored_config.items()
+            if key != "seed"
+        }
+
+        configuration_changed = (
+            current_signature != stored_signature
+            or list(EXPERIMENT_SEEDS) != list(stored_seeds)
+            or list(EXPERIMENT_MODES) != list(stored_modes)
+        )
+
+        if configuration_changed:
+            st.warning(
+                "Sidebar settings have changed since these results "
+                "were generated. The displayed results still belong "
+                "to the stored configuration shown above. "
+                "Click 'Run Actual Experiments' to generate results "
+                "using the current settings."
+            )
+        else:
+            st.success(
+                "The current experiment settings match the "
+                "configuration used for these results."
+            )
+
+    else:
+        st.warning(
+            "Configuration metadata is unavailable for these cached "
+            "results. Run the experiments again to save it."
+        )
+
     st.divider()
 
     st.subheader("Experiment Run Summary")
@@ -449,8 +532,14 @@ def render_experiment_results(cfg):
     col1, col2, col3 = st.columns(3)
 
     col1.metric("Total Runs", len(experiment_df))
-    col2.metric("Simulation Modes", experiment_df["mode"].nunique())
-    col3.metric("Test Seeds", experiment_df["seed"].nunique())
+    col2.metric(
+        "Simulation Modes",
+        experiment_df["mode"].nunique(),
+    )
+    col3.metric(
+        "Test Seeds",
+        experiment_df["seed"].nunique(),
+    )
 
     st.subheader("Individual Experiment Results")
 
@@ -580,6 +669,7 @@ def render_experiment_results(cfg):
     download_col1, download_col2 = st.columns(2)
 
     with download_col1:
+
         if experiments_file.exists():
             st.download_button(
                 "Download All Experiment Runs",
@@ -601,6 +691,7 @@ def render_experiment_results(cfg):
             )
 
     with download_col2:
+
         if retraining_file.exists():
             st.download_button(
                 "Download Adaptive Retraining Log",
