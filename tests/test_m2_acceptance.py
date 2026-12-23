@@ -331,3 +331,63 @@ def test_m2_08_feature_schema_finite_no_leakage():
             assert not isinstance(value, bool)
             assert isinstance(value, (int, float))
             assert math.isfinite(float(value))
+
+
+def test_m2_06_on_off_mid_window_feedback_label():
+    cfg = SimConfig(
+        num_nodes=2,
+        malicious_fraction=1.0,
+        attack="on_off",
+        on_off_period_s=20,
+        grayhole_loss=1.0,
+        tick_s=1,
+        feature_window_s=5,
+        min_relay_attempts=3,
+        label_delay_s=10,
+        seed=42,
+    )
+    ctrl = AttackController(cfg)
+    sample = NodeState(1, 10.0, 20.0, 5.0, (0,))
+
+    # Window [19, 24): active at t=19, inactive at t=20..23 and boundary 24.
+    assert ctrl.is_active(1, 19) is True
+    assert ctrl.is_active(1, 20) is False
+    assert ctrl.is_active(1, 24) is False
+
+    monitor = BehaviorMonitor(cfg)
+    events_by_tick_end = {
+        20: (HopEvent(19, 1, 1, 0, True, False, True, 5.0),),
+        21: (HopEvent(20, 2, 1, 0, True, True, True, 5.0),),
+        22: (HopEvent(21, 3, 1, 0, True, True, True, 5.0),),
+        23: (),
+        24: (),
+    }
+    for tick_end in range(20, 25):
+        monitor.ingest(StepResult(tick_end, (sample,), (), events_by_tick_end[tick_end], ()))
+
+    obs = monitor.close_window(24)[0]
+    attempts = monitor.relay_attempts(1, 24)
+    assert len(attempts) == 3
+    assert make_feedback(obs, attempts, ctrl, cfg) == Feedback(1, 24, 34, 1)
+
+    # Inactive window [20, 25): active non-relay/out-of-window events stay excluded.
+    inactive_monitor = BehaviorMonitor(cfg)
+    inactive_events = {
+        21: (HopEvent(20, 10, 1, 0, True, True, True, 5.0),),
+        22: (HopEvent(21, 11, 1, 0, True, True, True, 5.0),),
+        23: (HopEvent(22, 12, 1, 0, True, True, True, 5.0),),
+        24: (),
+        25: (),
+    }
+    for tick_end in range(21, 26):
+        inactive_monitor.ingest(
+            StepResult(tick_end, (sample,), (), inactive_events[tick_end], ())
+        )
+
+    inactive_obs = inactive_monitor.close_window(25)[0]
+    mixed_attempts = (
+        *inactive_monitor.relay_attempts(1, 25),
+        HopEvent(19, 98, 1, 0, True, False, True, 5.0),
+        HopEvent(19, 99, 1, 0, False, True, True, 5.0),
+    )
+    assert make_feedback(inactive_obs, mixed_attempts, ctrl, cfg) == Feedback(1, 25, 35, 0)
