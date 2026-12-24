@@ -1,14 +1,15 @@
-from statistics import mean, stdev
 import csv
 from dataclasses import replace
-from evaluation.runner import run_simulation
-from security.dataset_generator import export_dataset
-from time import perf_counter
 from pathlib import Path
+from statistics import mean, stdev
+from time import perf_counter
+
+from common.schemas import FEATURE_KEYS, Feedback, Observation
 from config import SimConfig
-from common.schemas import Observation, Feedback, FEATURE_KEYS
-from ml.detector import create_detector
 from evaluation.metrics import detection_metrics, network_metrics
+from evaluation.runner import run_simulation
+from ml.detector import create_detector
+from security.dataset_generator import export_dataset
 
 FIXTURE_DIR = Path("data/fixtures/m3")
 
@@ -234,12 +235,12 @@ def compare_held_out_stream(cfg, seed):
 
     runtimes, class_distribution = track_retraining(adaptive)
 
-    static_results, static_runtime = run_experiment(
+    static_results, _static_runtime = run_experiment(
         static, records, run_cfg,
         end_time=run_cfg.duration_s
     )
 
-    adaptive_results, adaptive_runtime = run_experiment(
+    adaptive_results, _adaptive_runtime = run_experiment(
         adaptive, records, run_cfg,
         end_time=run_cfg.duration_s
     )

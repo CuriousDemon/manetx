@@ -1,6 +1,7 @@
 from ml.preprocessing import feature_vector
-from ml.trust_manager import to_detection
 from ml.train import train_static
+from ml.trust_manager import to_detection
+
 
 class AdaptiveDetector:
     def __init__(self, cfg):

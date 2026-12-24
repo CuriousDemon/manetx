@@ -1,4 +1,5 @@
 from sklearn.tree import DecisionTreeClassifier
+
 from ml.preprocessing import feature_vector
 
 TREE_MAX_DEPTH = 5

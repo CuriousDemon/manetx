@@ -1,8 +1,10 @@
 import csv
-from common.schemas import Observation, Feedback, FEATURE_KEYS
+
+from common.schemas import FEATURE_KEYS, Feedback, Observation
 from ml.adaptive_model import AdaptiveDetector
 from ml.static_model import StaticDetector
 from ml.train import train_static, warm_start_adaptive
+
 
 def create_detector(mode, cfg, calibration_path):
     if mode in ("clean", "attack_only"):

@@ -1,5 +1,7 @@
 import math
+
 from common.schemas import FEATURE_KEYS
+
 
 def feature_vector(obs):
     if set(obs.features) != set(FEATURE_KEYS):

@@ -1,6 +1,7 @@
 from ml.preprocessing import feature_vector
 from ml.trust_manager import to_detection
 
+
 class StaticDetector:
     def __init__(self, trained_model, cfg):
         self.model = trained_model
