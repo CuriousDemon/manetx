@@ -1,9 +1,11 @@
-from pathlib import Path
 import csv
+from pathlib import Path
+
+from common.schemas import FEATURE_KEYS, Observation
 from config import SimConfig
-from common.schemas import Observation, FEATURE_KEYS
 from ml.preprocessing import feature_vector
 from ml.trust_manager import to_detection
+
 ROOT = Path(__file__).resolve().parents[1] / 'data/fixtures/m3'
 
 def read(name):
@@ -36,11 +38,13 @@ def test_risk_boundaries():
         if result.risk is not None:
             assert 0.0 <= result.risk <= 1.0
 
-import pytest
 from dataclasses import replace
+
+import pytest
+
 from common.schemas import Feedback
-from ml.detector import create_detector
 from ml.adaptive_model import AdaptiveDetector
+from ml.detector import create_detector
 from ml.train import train_static
 
 

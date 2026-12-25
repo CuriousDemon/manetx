@@ -1,10 +1,5 @@
 from config import SimConfig
-from ml.comparison import (
-    create_models,
-    load_stream,
-    run_experiment,
-    evaluate_results
-)
+from ml.comparison import create_models, evaluate_results, load_stream, run_experiment
 
 
 def test_comparison_prediction_count():
@@ -140,11 +135,14 @@ def test_comparison_before_retraining():
     assert static_before == adaptive_before
 
 def test_retraining_log_consistency():
-    from ml.comparison import (
-        create_models, load_stream, run_experiment,
-        track_retraining, build_retraining_log
-    )
     from config import SimConfig
+    from ml.comparison import (
+        build_retraining_log,
+        create_models,
+        load_stream,
+        run_experiment,
+        track_retraining,
+    )
 
     cfg = SimConfig()
     _, adaptive = create_models(cfg)
@@ -171,6 +169,7 @@ def test_retraining_log_consistency():
 
 def test_export_records(tmp_path):
     import csv
+
     from ml.comparison import export_records
 
     records = [

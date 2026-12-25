@@ -1,5 +1,7 @@
 import math
+
 from common.schemas import Detection
+
 
 def to_detection(obs, risk, cfg):
     if risk is None:
