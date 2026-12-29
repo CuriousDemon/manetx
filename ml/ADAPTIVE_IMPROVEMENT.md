@@ -99,3 +99,58 @@ The original handbook defaults, production ML implementation
 and public API signatures remain unchanged.
 
 Any permanent integration requires team review and approval.
+
+## Sensitivity Analysis
+
+The selected adaptive configuration was held fixed while
+varying the on-off attack period across 10, 20 and 40 seconds.
+
+Independent evaluation seeds 220–224 were used for each
+scenario. No additional model tuning was performed.
+
+### Held-Out Mean F1
+
+| Attack Period | Static | Original Adaptive | Improved Adaptive |
+|---|---:|---:|---:|
+| 10s | 76.06% | 67.06% | 78.14% |
+| 20s | 76.89% | 68.27% | 72.66% |
+| 40s | 77.61% | 63.33% | 69.13% |
+
+### Closed-Loop Mean F1
+
+| Attack Period | Static | Original Adaptive | Improved Adaptive |
+|---|---:|---:|---:|
+| 10s | 83.24% | 67.32% | 74.36% |
+| 20s | 82.33% | 61.20% | 75.45% |
+| 40s | 78.52% | 62.27% | 74.48% |
+
+### Closed-Loop Mean PDR
+
+| Attack Period | Static | Original Adaptive | Improved Adaptive |
+|---|---:|---:|---:|
+| 10s | 85.87% | 87.12% | 87.03% |
+| 20s | 86.51% | 87.44% | 87.44% |
+| 40s | 86.63% | 87.57% | 87.75% |
+
+### Conclusion
+
+The improved adaptive configuration demonstrates higher
+held-out detection F1 than the static baseline under the
+10-second attack period.
+
+It also achieves higher mean PDR than static ML across all
+three tested attack periods.
+
+However, static ML retains higher closed-loop detection F1
+across these scenarios. The results demonstrate a trade-off
+between detection accuracy and network performance rather
+than universal superiority.
+
+### Reproducibility
+
+    python -m ml.sensitivity_analysis
+
+### Evidence Files
+
+- data/experiments/m3/sensitivity_held_out_220_224.csv
+- data/experiments/m3/sensitivity_closed_loop_220_224.csv

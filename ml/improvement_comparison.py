@@ -35,8 +35,8 @@ def regularized_refit(observations, feedback, seed):
         return train_static(observations, feedback, seed)
 
 
-def run_comparison(experiment, seeds):
-    original_cfg = SimConfig()
+def run_comparison(experiment, seeds, base_cfg=None):
+    original_cfg = SimConfig() if base_cfg is None else base_cfg
 
     improved_cfg = replace(
         original_cfg,
